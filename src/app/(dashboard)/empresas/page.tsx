@@ -12,6 +12,8 @@ import { endOfArgentinaDayIso } from "@/lib/prospecting/company-filter";
 import { CompanyFilters } from "./company-filters";
 import { CompanyList, type CompanyRow } from "./company-list";
 import { SearchDialog } from "./search-dialog";
+import { SearchSummary } from "./search-summary";
+import { loadSearchSummary } from "@/lib/prospecting/search-summary";
 
 export const dynamic = "force-dynamic";
 
@@ -47,7 +49,8 @@ export default async function EmpresasPage({ searchParams }: { searchParams: Sea
     .order("created_at", { ascending: false })
     .range(from, from + PER_PAGE - 1);
 
-  const [listRes, totalRes, validRes, contactedRes, dueRes, pendingRes, spentRes, profilesRes, meRes] = await Promise.all([
+  const [summary, listRes, totalRes, validRes, contactedRes, dueRes, pendingRes, spentRes, profilesRes, meRes] = await Promise.all([
+    loadSearchSummary(supabase, accountId, { isAdmin, userId }),
     listQ,
     scoped(),
     scoped().eq("best_email_status", "valid"),
@@ -154,6 +157,8 @@ export default async function EmpresasPage({ searchParams }: { searchParams: Sea
           {isAdmin && `Gasto de hoy en treg: US$ ${spentUsd.toFixed(3)} de US$ ${cap.toFixed(2)}.`}
         </p>
       )}
+
+      {summary && <SearchSummary recent={summary.recent} rubros={summary.rubros} showCost={isAdmin} />}
 
       <CompanyFilters asesores={isAdmin ? asesores : []} />
 
