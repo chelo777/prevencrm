@@ -14,6 +14,8 @@ import { CompanyList, type CompanyRow } from "./company-list";
 import { SearchDialog } from "./search-dialog";
 import { SearchSummary } from "./search-summary";
 import { loadSearchSummary } from "@/lib/prospecting/search-summary";
+import { BulkEnrollDialog } from "./bulk-enroll-dialog";
+import { OutreachStatus } from "./outreach-status";
 
 export const dynamic = "force-dynamic";
 
@@ -49,6 +51,16 @@ export default async function EmpresasPage({ searchParams }: { searchParams: Sea
     .order("created_at", { ascending: false })
     .range(from, from + PER_PAGE - 1);
 
+  let eligibleBase = supabase
+    .from("companies")
+    .select("id", { count: "exact", head: true })
+    .eq("account_id", accountId)
+    .eq("best_email_status", "valid");
+  eligibleBase = applyCompanyFilter(eligibleBase, filter);
+  const eligibleQ = eligibleBase;
+  // Fuera del Promise.all de abajo: sumarla ahí hace que TS se rinda con la inferencia.
+  const eligibleCountP: Promise<number> = Promise.resolve(eligibleQ).then((r) => r.count ?? 0, () => 0);
+
   const [summary, listRes, totalRes, validRes, contactedRes, dueRes, pendingRes, spentRes, profilesRes, meRes] = await Promise.all([
     loadSearchSummary(supabase, accountId, { isAdmin, userId }),
     listQ,
@@ -81,6 +93,7 @@ export default async function EmpresasPage({ searchParams }: { searchParams: Sea
     );
   }
 
+  const eligibleCount = await eligibleCountP;
   const rows = (listRes.data ?? []) as CompanyRow[];
   const total = listRes.count ?? 0;
   const pages = Math.max(1, Math.ceil(total / PER_PAGE));
@@ -138,6 +151,7 @@ export default async function EmpresasPage({ searchParams }: { searchParams: Sea
               CSV
             </a>
           )}
+          <BulkEnrollDialog eligible={eligibleCount} />
           <SearchDialog />
         </div>
       </div>
@@ -158,6 +172,8 @@ export default async function EmpresasPage({ searchParams }: { searchParams: Sea
         </p>
       )}
 
+      {isAdmin && <OutreachStatus accountId={accountId} />}
+
       {summary && <SearchSummary recent={summary.recent} rubros={summary.rubros} showCost={isAdmin} />}
 
       <CompanyFilters asesores={isAdmin ? asesores : []} />
@@ -172,7 +188,14 @@ export default async function EmpresasPage({ searchParams }: { searchParams: Sea
           </p>
         </div>
       ) : (
-        <CompanyList rows={rows} sellerName={sellerName} isAdmin={isAdmin} asesores={asesores} names={names} />
+        <CompanyList
+          rows={rows}
+          sellerName={sellerName}
+          isAdmin={isAdmin}
+          asesores={asesores}
+          names={names}
+          initialOpenId={typeof params.empresa === "string" ? params.empresa : null}
+        />
       )}
 
       {pages > 1 && (

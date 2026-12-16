@@ -170,7 +170,8 @@ export interface Conversation {
 export type NotificationType =
   | "conversation_assigned"
   | "lead_assigned"
-  | "lead_reclaimed";
+  | "lead_reclaimed"
+  | "company_replied";
 
 export interface Notification {
   id: string;
@@ -182,6 +183,8 @@ export interface Notification {
   contact_id?: string;
   /** Lead al que apunta (tipo `lead_reclaimed`) — deep-link a la bandeja. */
   lead_id?: string;
+  /** Empresa que respondió un correo de prospección (tipo `company_replied`). */
+  company_id?: string;
   /** Who triggered it. Null when an automation/system assigned it. */
   actor_user_id?: string;
   title: string;

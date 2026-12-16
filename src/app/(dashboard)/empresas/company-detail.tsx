@@ -11,6 +11,7 @@ import { toWhatsAppNumber } from "@/lib/leads/phone";
 import { safeHttpUrl } from "@/lib/prospecting/maps";
 import { COMPANY_STAGES, STAGE_LABELS, type CompanyStage } from "@/lib/prospecting/stages";
 import { fillTemplate, loadTemplate, mailtoHref, saveTemplate, type EmailTemplate } from "./email-template";
+import { OutreachSection, type OutreachData } from "./outreach-section";
 
 interface Detail {
   company: {
@@ -42,6 +43,7 @@ interface Detail {
   emails: { id: string; email: string; kind: string; verify_status: string; source: string | null }[];
   notes: { id: string; body: string; created_at: string; user_id: string }[];
   history: { id: string; action: string; created_at: string; user_id: string }[];
+  outreach: OutreachData | null;
 }
 
 const VERIFY_LABEL: Record<string, string> = {
@@ -65,6 +67,12 @@ const ACTION_LABEL: Record<string, string> = {
   company_converted: "Convirtió en oportunidad",
   company_assigned: "Asignó la empresa",
   company_updated: "Editó datos",
+  company_enrolled: "La inscribió en una secuencia",
+  company_email_sent: "Se envió un correo automático",
+  company_replied: "Respondió el correo",
+  company_bounced: "El correo rebotó",
+  company_unsubscribed: "Pidió la baja",
+  company_sequence_stopped: "Detuvo la secuencia",
 };
 
 function fmtDate(iso: string | null) {
@@ -417,6 +425,19 @@ export function CompanyDetailSheet({
                 </div>
               )}
             </section>
+
+            {detail.outreach && (
+              <OutreachSection
+                companyId={c.id}
+                data={detail.outreach}
+                emails={detail.emails}
+                canEnroll={!c.deal_id && !["cliente", "descartado"].includes(c.stage)}
+                onChanged={() => {
+                  void load(c.id);
+                  router.refresh();
+                }}
+              />
+            )}
 
             {/* Notas */}
             <section className="flex flex-col gap-2">

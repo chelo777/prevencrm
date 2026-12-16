@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import type { Notification } from "@/types";
-import { Bell, CheckCheck, Loader2, Target, UserMinus, UserPlus } from "lucide-react";
+import { Bell, CheckCheck, Loader2, MailOpen, Target, UserMinus, UserPlus } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { es } from "date-fns/locale";
 import { Button } from "@/components/ui/button";
@@ -22,6 +22,8 @@ const TYPE_ICON: Record<Notification["type"], typeof Bell> = {
   // Un lead que volvió a la cola por falta de trabajo: es una alerta para el
   // admin, no una asignación.
   lead_reclaimed: UserMinus,
+  // Una empresa contestó un correo de prospección (migración 058).
+  company_replied: MailOpen,
 };
 
 export default function NotificationsPage() {
@@ -121,7 +123,9 @@ export default function NotificationsPage() {
   const handleClick = useCallback(
     (n: Notification) => {
       if (!n.read_at) markRead(n.id);
-      if (n.lead_id) {
+      if (n.company_id) {
+        router.push(`/empresas?empresa=${n.company_id}`);
+      } else if (n.lead_id) {
         // La bandeja lee ?lead y abre el panel de ese lead.
         router.push(`/leads?lead=${n.lead_id}`);
       } else if (n.conversation_id) {

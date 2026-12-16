@@ -65,6 +65,11 @@ npm run dev                         # http://localhost:3000
 - `TREG_TOKEN` / `TREG_ORG` — token de equipo de treg.to y slug del equipo (prospección de empresas; ¡NUNCA en DB!)
 - `PROSPECTING_DAILY_CAP_USD` — tope de gasto diario en treg por cuenta (default 2)
 - `PROSPECTING_CRON_SECRET` — cron de enriquecimiento de empresas. Propio y obligatorio: NO cae a otros secretos (el cron gasta plata en treg)
+- `OUTREACH_SMTP_USER` / `OUTREACH_SMTP_APP_PASSWORD` — casilla de envío de prospección (Google Workspace) y su contraseña de aplicación (¡NUNCA en DB!)
+- `OUTREACH_REPLY_TO` — casilla oficial de la asesora; va en Reply-To junto con la de envío
+- `OUTREACH_TEST_MODE` (default **true**) / `OUTREACH_TEST_RECIPIENT` — en modo prueba todo sale a la casilla de pruebas; para envío real hay que poner `false` a mano
+- `OUTREACH_FROM_NAME` (default "Alexis Moyano"), `OUTREACH_DAILY_LIMIT` (default 40, tope de la rampa), `OUTREACH_PUBLIC_URL` (base de los enlaces de baja)
+- `OUTREACH_CRON_SECRET` — cron de correos (`/api/outreach/cron`). Propio, sin fallback
 
 ---
 
@@ -281,6 +286,26 @@ una empresa recién pasa a contacto + deal (embudo "Corporativo", creado solo po
   que quedan colgadas más de 15 min vuelven a `pending`. Sin saldo en treg, la empresa
   vuelve a la cola sin gastar intento.
 
+### Fase 2: correos automáticos (`src/lib/outreach/`, migración 058)
+
+- **Casilla por env**, no en la base (piloto de una casilla). SMTP/IMAP de Gmail con contraseña de aplicación (`transport.ts`).
+- **Cron único** `GET /api/outreach/cron` cada 5 min (`x-cron-secret: OUTREACH_CRON_SECRET`): primero lee respuestas
+  (`inbox-cycle.ts`) y después envía **un** correo como mucho (`send-cycle.ts`).
+- **Envío** (`send-cycle.ts`): lun–vie 9–18 AR (en modo prueba, a cualquier hora), rampa 10/día +2 por día desde el primer
+  envío real hasta `OUTREACH_DAILY_LIMIT`, espaciado aleatorio 4–11 min, reclamo atómico `active→sending` (colgadas
+  >15 min vuelven). Texto plano, recordatorios en el mismo hilo (In-Reply-To), `List-Unsubscribe` + one-click.
+  Gmail rechaza la clave → la casilla se **pausa** (`outreach_mailbox_state.paused_reason`) hasta "Reanudar".
+- **Respuestas** (`inbound.ts` clasifica: reply / unsubscribe / auto_reply / bounce): empareja por In-Reply-To/References
+  con `outreach_messages.message_id` (respaldo: remitente, solo envíos reales). Respuesta → inscripción `replied`,
+  `convertCompany` al embudo Corporativo, notificación `company_replied` + push. "baja" en la respuesta o el enlace
+  firmado `/baja/<token>` (HMAC con clave derivada de `ENCRYPTION_KEY`) → `email_suppressions`, bloqueo permanente.
+  Un GET nunca da de baja (los antivirus abren enlaces).
+- **Inscripción** (`/api/outreach/enroll`): masiva por el filtro de `/empresas` (solo correo verificado, tope 300) o
+  individual desde la ficha (correo elegido). No reinscribe una empresa a la que ya se le escribió.
+- **Secuencias**: `/empresas/secuencias` (admin), plantillas base por rubro en `templates.ts`, "Enviarme una prueba"
+  siempre a `OUTREACH_TEST_RECIPIENT`.
+- Sin pixel de apertura a propósito: perjudica la entrega y es poco confiable (Apple/Gmail precargan imágenes).
+
 ---
 
 ## Escrituras durables desde el celular (`src/lib/durable-write.ts`)
@@ -439,6 +464,7 @@ control que se toque con el pulgar.
 055 — Declaraciones de salud por enlace (health_declarations, profiles.whatsapp_phone)
 056 — Categoría en mensajes rápidos (quick_messages.category; la app agrupa por ella)
 057 — Prospección de empresas (companies, company_emails, company_notes, prospect_searches, prospect_treg_calls, activity_log.company_id)
+058 — Correos de prospección (email_sequences, sequence_steps, outreach_enrollments, outreach_messages, email_suppressions, outreach_mailbox_state, notifications.company_id)
 ```
 
 ---

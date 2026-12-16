@@ -1,0 +1,45 @@
+// Configuración de la casilla de envío del piloto, leída de variables de
+// entorno. La contraseña de aplicación de Google NUNCA va a la base.
+
+export interface OutreachConfig {
+  address: string;
+  appPassword: string;
+  fromName: string;
+  replyTo: string | null;
+  testMode: boolean;
+  testRecipient: string | null;
+  dailyLimit: number;
+  publicBaseUrl: string;
+}
+
+export const DEFAULT_DAILY_LIMIT = 40;
+export const DEFAULT_FROM_NAME = "Alexis Moyano";
+
+function bool(v: string | undefined, dflt: boolean): boolean {
+  if (v == null || v.trim() === "") return dflt;
+  return !/^(false|0|no|off)$/i.test(v.trim());
+}
+
+/**
+ * null si falta lo mínimo (casilla + clave). El modo prueba es el default:
+ * solo se manda a empresas reales con OUTREACH_TEST_MODE=false explícito.
+ */
+export function outreachConfig(env: NodeJS.ProcessEnv = process.env): OutreachConfig | null {
+  const address = env.OUTREACH_SMTP_USER?.trim().toLowerCase();
+  const appPassword = (env.OUTREACH_SMTP_APP_PASSWORD ?? "").replace(/\s+/g, "");
+  if (!address || !appPassword) return null;
+  const limit = Number.parseInt(env.OUTREACH_DAILY_LIMIT ?? "", 10);
+  const base = (env.OUTREACH_PUBLIC_URL || env.NEXT_PUBLIC_SITE_URL || "https://appcrm.prevencion-salud.com")
+    .trim()
+    .replace(/\/+$/, "");
+  return {
+    address,
+    appPassword,
+    fromName: env.OUTREACH_FROM_NAME?.trim() || DEFAULT_FROM_NAME,
+    replyTo: env.OUTREACH_REPLY_TO?.trim().toLowerCase() || null,
+    testMode: bool(env.OUTREACH_TEST_MODE, true),
+    testRecipient: env.OUTREACH_TEST_RECIPIENT?.trim().toLowerCase() || null,
+    dailyLimit: Number.isFinite(limit) && limit > 0 ? Math.min(limit, 200) : DEFAULT_DAILY_LIMIT,
+    publicBaseUrl: base,
+  };
+}

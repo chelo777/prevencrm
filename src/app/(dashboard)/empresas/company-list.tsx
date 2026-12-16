@@ -63,14 +63,17 @@ export function CompanyList({
   isAdmin,
   asesores,
   names,
+  initialOpenId = null,
 }: {
   rows: CompanyRow[];
   sellerName: string;
   isAdmin: boolean;
   asesores: { id: string; name: string }[];
   names: Record<string, string>;
+  initialOpenId?: string | null;
 }) {
-  const [openId, setOpenId] = useState<string | null>(null);
+  // ?empresa=<id> (aviso de respuesta) abre la ficha aunque no esté en esta página.
+  const [openId, setOpenId] = useState<string | null>(initialOpenId);
 
   return (
     <>

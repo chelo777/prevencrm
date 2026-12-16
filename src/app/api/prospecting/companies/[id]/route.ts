@@ -22,7 +22,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     }
     if (!company) return NextResponse.json({ error: "Empresa inexistente o sin permiso" }, { status: 404 });
 
-    const [emails, notes, history] = await Promise.all([
+    const [emails, notes, history, enrollments, messages, sequences] = await Promise.all([
       ctx.supabase
         .from("company_emails")
         .select("id, email, kind, verify_status, source")
@@ -40,6 +40,23 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
         .eq("company_id", id)
         .order("created_at", { ascending: false })
         .limit(30),
+      ctx.supabase
+        .from("outreach_enrollments")
+        .select("id, sequence_id, email, status, stop_reason, next_step, next_send_at, last_sent_at, replied_at, created_at")
+        .eq("company_id", id)
+        .order("created_at", { ascending: false })
+        .limit(5),
+      ctx.supabase
+        .from("outreach_messages")
+        .select("id, enrollment_id, step_position, subject, to_email, delivered_to, test_mode, status, sent_at")
+        .eq("company_id", id)
+        .order("sent_at", { ascending: true })
+        .limit(30),
+      ctx.supabase
+        .from("email_sequences")
+        .select("id, name, active")
+        .eq("account_id", ctx.accountId)
+        .order("created_at", { ascending: true }),
     ]);
 
     return NextResponse.json({
@@ -47,6 +64,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       emails: emails.data ?? [],
       notes: notes.data ?? [],
       history: history.data ?? [],
+      // Tablas de la 058: si no está aplicada, la ficha sigue andando sin la sección de correos.
+      outreach: enrollments.error
+        ? null
+        : { enrollments: enrollments.data ?? [], messages: messages.data ?? [], sequences: sequences.data ?? [] },
     });
   } catch (err) {
     return toErrorResponse(err);
