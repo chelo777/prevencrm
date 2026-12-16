@@ -17,6 +17,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  CATEGORY_MAX_LENGTH,
+  groupQuickMessages,
+  hasCategories,
+  listCategories,
+  moveGroup,
+  moveItemInGroup,
+  normalizeCategory,
+} from "@/lib/quick-messages/groups";
+import {
   PREVIEW_VARS,
   TEMPLATE_VARIABLES,
   renderQuickMessage,
@@ -34,9 +43,11 @@ interface Draft {
   id: string | null;
   name: string;
   body: string;
+  /** Texto libre; vacío = sin categoría. */
+  category: string;
 }
 
-const EMPTY_DRAFT: Draft = { id: null, name: "", body: "" };
+const EMPTY_DRAFT: Draft = { id: null, name: "", body: "", category: "" };
 
 export default function QuickMessagesPage() {
   const { accountId, accountRole, user } = useAuth();
@@ -57,7 +68,7 @@ export default function QuickMessagesPage() {
     const supabase = createClient();
     const { data, error } = await supabase
       .from("quick_messages")
-      .select("id, name, body, position")
+      .select("id, name, body, position, category")
       .order("position")
       .order("created_at");
     if (error) {
@@ -94,18 +105,25 @@ export default function QuickMessagesPage() {
     const name = draft.name.trim();
     const body = draft.body.trim();
     if (!name || !body) return;
+    const category = normalizeCategory(draft.category);
     setSaving(true);
     const supabase = createClient();
     const { error } = draft.id
       ? await supabase
           .from("quick_messages")
-          .update({ name, body, updated_at: new Date().toISOString() })
+          .update({
+            name,
+            body,
+            category,
+            updated_at: new Date().toISOString(),
+          })
           .eq("id", draft.id)
       : await supabase.from("quick_messages").insert({
           account_id: accountId,
           user_id: user.id, // dueño = quien la crea (RLS por-usuario)
           name,
           body,
+          category,
           position: items?.length ?? 0,
         });
     setSaving(false);
@@ -133,21 +151,41 @@ export default function QuickMessagesPage() {
     load();
   }
 
-  async function move(index: number, delta: -1 | 1) {
-    if (!items) return;
-    const target = index + delta;
-    if (target < 0 || target >= items.length) return;
-    const next = [...items];
-    [next[index], next[target]] = [next[target], next[index]];
-    setItems(next);
+  // Guarda el orden nuevo (ya agrupado): la posición pasa a ser el índice.
+  // Solo se escriben las filas cuya posición cambió.
+  async function persistOrder(next: QuickMessage[]) {
+    const changed = next
+      .map((item, i) => ({ id: item.id, from: item.position, to: i }))
+      .filter((c) => c.from !== c.to);
+    setItems(next.map((item, i) => ({ ...item, position: i })));
     const supabase = createClient();
-    await Promise.all(
-      next.map((item, i) =>
-        supabase.from("quick_messages").update({ position: i }).eq("id", item.id),
+    const results = await Promise.all(
+      changed.map((c) =>
+        supabase.from("quick_messages").update({ position: c.to }).eq("id", c.id),
       ),
     );
+    if (results.some((r) => r.error)) {
+      toast.error("No se pudo guardar el orden");
+    }
     load();
   }
+
+  // Un mensaje se mueve dentro de su categoría; la categoría, entera.
+  function moveItem(id: string, delta: -1 | 1) {
+    if (!items) return;
+    const next = moveItemInGroup(items, id, delta);
+    if (next) void persistOrder(next);
+  }
+
+  function moveCategory(category: string | null, delta: -1 | 1) {
+    if (!items) return;
+    const next = moveGroup(items, category, delta);
+    if (next) void persistOrder(next);
+  }
+
+  const groups = groupQuickMessages(items ?? []);
+  const grouped = hasCategories(groups);
+  const categories = listCategories(items ?? []);
 
   const previewSource =
     draft?.body.trim() ||
@@ -193,6 +231,47 @@ export default function QuickMessagesPage() {
                   placeholder="Bienvenida"
                   maxLength={60}
                 />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="qm-category"
+                  className="text-sm font-medium text-foreground"
+                >
+                  Categoría{" "}
+                  <span className="font-normal text-muted-foreground">
+                    (opcional)
+                  </span>
+                </label>
+                <Input
+                  id="qm-category"
+                  value={draft.category}
+                  onChange={(e) =>
+                    setDraft((d) =>
+                      d ? { ...d, category: e.target.value } : d,
+                    )
+                  }
+                  placeholder="Primer contacto"
+                  maxLength={CATEGORY_MAX_LENGTH}
+                />
+                {categories.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <span className="text-xs text-muted-foreground">
+                      Tus categorías:
+                    </span>
+                    {categories.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() =>
+                          setDraft((d) => (d ? { ...d, category: c } : d))
+                        }
+                        className="rounded-full border border-border bg-muted/40 px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                      >
+                        {c}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="flex flex-col gap-1.5">
                 <label
@@ -292,63 +371,107 @@ export default function QuickMessagesPage() {
           )}
         </div>
       ) : (
-        <ul className="flex flex-col gap-2">
-          {items.map((item, i) => (
-            <li
-              key={item.id}
-              className="flex items-start justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3"
+        <div className="flex flex-col gap-5">
+          {groups.map((group, gi) => (
+            <section
+              key={group.category ?? "__sin_categoria__"}
+              className="flex flex-col gap-2"
             >
-              <div className="min-w-0">
-                <div className="text-sm font-medium text-foreground">
-                  {item.name}
-                </div>
-                <div className="mt-0.5 line-clamp-2 whitespace-pre-line text-xs text-muted-foreground">
-                  {item.body}
-                </div>
-              </div>
-              {canManage && (
-                <div className="flex shrink-0 items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    disabled={i === 0}
-                    onClick={() => move(i, -1)}
-                    aria-label="Subir"
-                  >
-                    <ArrowUp className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    disabled={i === items.length - 1}
-                    onClick={() => move(i, 1)}
-                    aria-label="Bajar"
-                  >
-                    <ArrowDown className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={() =>
-                      setDraft({ id: item.id, name: item.name, body: item.body })
-                    }
-                    aria-label="Editar"
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={() => remove(item)}
-                    aria-label="Borrar"
-                  >
-                    <Trash2 className="h-4 w-4 text-red-400" />
-                  </Button>
+              {grouped && (
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    {group.label}{" "}
+                    <span className="font-normal">· {group.items.length}</span>
+                  </h2>
+                  {canManage && (
+                    <div className="flex shrink-0 items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        disabled={gi === 0}
+                        onClick={() => moveCategory(group.category, -1)}
+                        aria-label={`Subir la categoría ${group.label}`}
+                      >
+                        <ArrowUp className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        disabled={gi === groups.length - 1}
+                        onClick={() => moveCategory(group.category, 1)}
+                        aria-label={`Bajar la categoría ${group.label}`}
+                      >
+                        <ArrowDown className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  )}
                 </div>
               )}
-            </li>
+              <ul className="flex flex-col gap-2">
+                {group.items.map((item, i) => (
+                  <li
+                    key={item.id}
+                    className="flex items-start justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium text-foreground">
+                        {item.name}
+                      </div>
+                      <div className="mt-0.5 line-clamp-2 whitespace-pre-line text-xs text-muted-foreground">
+                        {item.body}
+                      </div>
+                    </div>
+                    {canManage && (
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          disabled={i === 0}
+                          onClick={() => moveItem(item.id, -1)}
+                          aria-label="Subir"
+                        >
+                          <ArrowUp className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          disabled={i === group.items.length - 1}
+                          onClick={() => moveItem(item.id, 1)}
+                          aria-label="Bajar"
+                        >
+                          <ArrowDown className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() =>
+                            setDraft({
+                              id: item.id,
+                              name: item.name,
+                              body: item.body,
+                              category: item.category ?? "",
+                            })
+                          }
+                          aria-label="Editar"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => remove(item)}
+                          aria-label="Borrar"
+                        >
+                          <Trash2 className="h-4 w-4 text-red-400" />
+                        </Button>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
       )}
     </div>
   );

@@ -6,6 +6,8 @@ export interface QuickMessage {
   name: string;
   body: string;
   position: number;
+  /** Grupo opcional para ordenar la lista (migración 056). */
+  category?: string | null;
 }
 
 export interface MessageVars {
