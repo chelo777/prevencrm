@@ -1,0 +1,50 @@
+{
+  "output": {
+    "places": [
+      {
+        "type": "maps_search",
+        "domain": "estudiocontableencordoba.com.ar",
+        "title": "Estudio Contable en Córdoba | Concepto Summa",
+        "url": "https://estudiocontableencordoba.com.ar/",
+        "rating": { "rating_type": "Max5", "value": 5, "votes_count": 19, "rating_max": null },
+        "address": "Blvd. San Juan 518, X5000KTV Córdoba",
+        "address_info": { "borough": "Centro", "address": "Blvd. San Juan 518", "city": "Córdoba", "zip": "X5000KTV", "region": "Córdoba", "country_code": "AR" },
+        "place_id": "ChIJHyGZzwWjMpQRDMc5MvmUO1U",
+        "phone": "+54354167-8602",
+        "category": "Empresa de contabilidad",
+        "additional_categories": ["Servicio de registros contables"],
+        "latitude": -31.4188517,
+        "longitude": -64.1929525,
+        "is_claimed": true
+      },
+      {
+        "type": "maps_search",
+        "domain": "estudiocontablecordoba.com",
+        "title": "Estudio Contable Cordoba Castaño Gomez Castaños",
+        "url": "http://estudiocontablecordoba.com/",
+        "rating": { "rating_type": "Max5", "value": 4.9, "votes_count": 18, "rating_max": null },
+        "address": "Deán Funes 1347, X5000ABA Córdoba",
+        "address_info": { "borough": "Quinta Santa Ana", "address": "Deán Funes 1347", "city": "Córdoba", "zip": "X5000", "region": "Córdoba", "country_code": "AR" },
+        "place_id": "ChIJ0wNiC4SYMpQRmmNUOCo_u0g",
+        "phone": "+54351422-2633",
+        "category": "Contable",
+        "additional_categories": null,
+        "is_claimed": true
+      },
+      {
+        "type": "maps_search",
+        "domain": null,
+        "title": "Estudio Contable Cordoba - Contadores Publicos Dominguez y Asociados",
+        "url": null,
+        "rating": { "rating_type": "Max5", "value": 4.3, "votes_count": 3, "rating_max": null },
+        "address": "Galeria Comercial, San Martín 70 Entrepiso oficina 37, X5000 Córdoba",
+        "address_info": { "borough": "Centro", "address": "Galeria Comercial, San Martín 70 Entrepiso oficina 37", "city": "Córdoba", "zip": "X5000", "region": "Córdoba", "country_code": "AR" },
+        "place_id": "ChIJpbCXLIOiMpQR0P20Me_Fn0g",
+        "phone": "+54351428-4254",
+        "category": "Consultora de administración empresarial",
+        "additional_categories": null,
+        "is_claimed": true
+      }
+    ]
+  }
+}

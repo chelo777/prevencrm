@@ -28,6 +28,7 @@ import {
   Workflow,
   X,
   Zap,
+  Building2,
 } from "lucide-react";
 import type { AccountRole } from "@/lib/auth/roles";
 import { effectiveModules, type ModuleSlug } from "@/lib/auth/modules";
@@ -104,6 +105,7 @@ const navItems: NavItem[] = [
   { href: "/inbox", label: "Inbox", icon: MessageSquare },
   { href: "/notifications", label: "Notificaciones", icon: Bell },
   { href: "/leads", label: "Leads", icon: Magnet },
+  { href: "/empresas", label: "Empresas", icon: Building2 },
   { href: "/quick-messages", label: "Mensajes rápidos", icon: MessagesSquare },
   { href: "/contacts", label: "Contactos", icon: Users },
   { href: "/pipelines", label: "Pipelines", icon: GitBranch },

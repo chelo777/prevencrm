@@ -21,6 +21,7 @@ export const MODULES = [
   "inbox",
   "notifications",
   "leads",
+  "empresas",
   "quick-messages",
   "contacts",
   "pipelines",

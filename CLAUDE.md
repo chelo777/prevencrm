@@ -62,6 +62,9 @@ npm run dev                         # http://localhost:3000
 - `META_CAPI_ACCESS_TOKEN` — token de Meta Conversions API (¡NUNCA en DB!)
 - `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` — par Web Push para notificaciones PWA (`npx web-push generate-vapid-keys`); sin ellas el push es no-op
 - `VAPID_SUBJECT` — contacto del emisor push (`mailto:...`), opcional
+- `TREG_TOKEN` / `TREG_ORG` — token de equipo de treg.to y slug del equipo (prospección de empresas; ¡NUNCA en DB!)
+- `PROSPECTING_DAILY_CAP_USD` — tope de gasto diario en treg por cuenta (default 2)
+- `PROSPECTING_CRON_SECRET` — cron de enriquecimiento de empresas. Propio y obligatorio: NO cae a otros secretos (el cron gasta plata en treg)
 
 ---
 
@@ -244,6 +247,42 @@ backlog histórico.
 
 ---
 
+## Prospección de empresas (`src/lib/prospecting/`, migración 057)
+
+Módulo `/empresas` para buscar PyMEs y ofrecer planes corporativos. Spec:
+`docs/superpowers/specs/2026-12-16-prospeccion-empresas-design.md`; plan de la fase 1:
+`docs/superpowers/plans/2026-12-16-prospeccion-fase1.md`. Separado de contactos/deals:
+una empresa recién pasa a contacto + deal (embudo "Corporativo", creado solo por
+`ensureCorporatePipeline`) al tocar "Convertir en oportunidad".
+
+- **treg** (`treg.ts`): `POST https://treg.to/call/<endpoint>` con `X-Treg-Token`,
+  `X-Treg-Org` y `X-Treg-Route-Max-Cost`; el costo real viene en `X-Treg-Cost-Micro`.
+  treg elige proveedor por llamada y **la forma de la respuesta de Maps cambia según el
+  proveedor**: `maps.ts` mapea dataforseo (fixture real en `__fixtures__/`) y nombres genéricos.
+- **Enriquecimiento** (`enrich.ts`, cron `GET /api/prospecting/enrich` cada 5 min con
+  `x-cron-secret`): `companies.enrich` con `{domain, name}` (con el nombre aparecen los
+  empleados) → si no hay correo, anymailfinder genéricos → verificación (máx. 3).
+- **Tope de gasto** (`budget.ts`): suma `prospect_treg_calls` del día AR; búsqueda y cron
+  comparten el tope `PROSPECTING_DAILY_CAP_USD`.
+- **Filtro único** (`company-filter.ts`): lo usan la página y el export CSV;
+  `scopeCompanyFilterToRole` acota al agent a lo suyo (la RLS 057 es el muro).
+- **Acceso**: módulo `empresas` en `MODULES`; un agent lo ve solo si se lo habilitan en
+  Miembros. `requireProspecting()` (`access.ts`) lo exige en las rutas API para que nadie
+  dispare búsquedas pagas sin el módulo.
+- Escrituras de la ficha por endpoints durables (`/api/prospecting/companies/*`) con traza
+  en `activity_log.company_id`.
+- Enlaces de terceros (web, LinkedIn) pasan por `safeHttpUrl` al guardar y al mostrar, y la
+  base los exige `^https?://`.
+- **Privilegios por columna (057):** `authenticated` solo puede hacer UPDATE de `stage`,
+  `next_followup_at`, `whatsapp_public`, `employees_*` y `assigned_agent_id`. El resto lo
+  escriben búsqueda, cron y conversión con service role. Al exponer una columna nueva a la
+  ficha hay que sumarle el GRANT en una migración.
+- **Cron sin doble gasto:** reclama empresas pasándolas a `running` (UPDATE atómico); las
+  que quedan colgadas más de 15 min vuelven a `pending`. Sin saldo en treg, la empresa
+  vuelve a la cola sin gastar intento.
+
+---
+
 ## Escrituras durables desde el celular (`src/lib/durable-write.ts`)
 
 **Regla: toda escritura que un asesor hace desde el celular va por endpoint +
@@ -398,6 +437,8 @@ control que se toque con el pulgar.
 031 — Fuente directa Meta Graph API (kind meta_api, meta_page_id, meta_form_ids)
 054 — Reparto 1-a-1 (lead_packages.last_delivered_at) + notificación de lead liberado
 055 — Declaraciones de salud por enlace (health_declarations, profiles.whatsapp_phone)
+056 — Categoría en mensajes rápidos (quick_messages.category; la app agrupa por ella)
+057 — Prospección de empresas (companies, company_emails, company_notes, prospect_searches, prospect_treg_calls, activity_log.company_id)
 ```
 
 ---
