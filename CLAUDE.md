@@ -465,6 +465,7 @@ control que se toque con el pulgar.
 056 — Categoría en mensajes rápidos (quick_messages.category; la app agrupa por ella)
 057 — Prospección de empresas (companies, company_emails, company_notes, prospect_searches, prospect_treg_calls, activity_log.company_id)
 058 — Correos de prospección (email_sequences, sequence_steps, outreach_enrollments, outreach_messages, email_suppressions, outreach_mailbox_state, notifications.company_id)
+059 — Estado de secuencia en companies (outreach_status/sequence_id/sent/next_at, mantenido por trigger sobre outreach_enrollments)
 ```
 
 ---

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { SlidersHorizontal, X } from "lucide-react";
 import { COMPANY_STAGES, STAGE_LABELS } from "@/lib/prospecting/stages";
+import { OUTREACH_FILTERS } from "@/lib/prospecting/company-filter";
 
 // Filtros de /empresas en la URL (mismo patrón que la bandeja de leads):
 // la página los aplica server-side y el export CSV usa los mismos.
@@ -14,10 +15,10 @@ interface Option {
   name: string;
 }
 
-const KEYS = ["etapa", "q", "rubro", "ciudad", "emp", "correo", "wa", "asesor", "seguir"] as const;
+const KEYS = ["etapa", "q", "rubro", "ciudad", "emp", "correo", "wa", "asesor", "seguir", "secuencia", "seq"] as const;
 type Key = (typeof KEYS)[number];
 
-export function CompanyFilters({ asesores = [] }: { asesores?: Option[] }) {
+export function CompanyFilters({ asesores = [], sequences = [] }: { asesores?: Option[]; sequences?: Option[] }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -78,6 +79,20 @@ export function CompanyFilters({ asesores = [] }: { asesores?: Option[] }) {
         <option value="10">10+ empleados</option>
         <option value="50">50+ empleados</option>
       </select>
+      <select aria-label="Estado de la secuencia" value={get("secuencia")} onChange={(e) => apply("secuencia", e.target.value)} className={field}>
+        <option value="">Cualquier secuencia</option>
+        {Object.entries(OUTREACH_FILTERS).map(([k, v]) => (
+          <option key={k} value={k}>{v.label}</option>
+        ))}
+      </select>
+      {sequences.length > 1 && (
+        <select aria-label="Secuencia" value={get("seq")} onChange={(e) => apply("seq", e.target.value)} className={field}>
+          <option value="">Todas las secuencias</option>
+          {sequences.map((s) => (
+            <option key={s.id} value={s.id}>{s.name}</option>
+          ))}
+        </select>
+      )}
       <select aria-label="Seguimiento" value={get("seguir")} onChange={(e) => apply("seguir", e.target.value)} className={field}>
         <option value="">Cualquier seguimiento</option>
         <option value="hoy">Para seguir hoy</option>

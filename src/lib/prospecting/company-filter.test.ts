@@ -17,6 +17,7 @@ class Spy {
   lte(c: string, v: unknown) { return this.add(`lte ${c} ${v}`); }
   ilike(c: string, p: string) { return this.add(`ilike ${c} ${p}`); }
   not(c: string, o: string, v: unknown) { return this.add(`not ${c} ${o} ${v}`); }
+  in(c: string, v: readonly unknown[]) { return this.add(`in ${c} ${v.join(",")}`); }
 }
 
 describe("parseCompanyFilter", () => {
@@ -28,7 +29,7 @@ describe("parseCompanyFilter", () => {
   });
   it("lee todos los filtros", () => {
     const f = parseCompanyFilter({ etapa: "contactado", q: "sur", rubro: "contab", ciudad: "Córdoba", emp: "50", correo: "1", wa: "1", asesor: "none", seguir: "hoy" });
-    expect(f).toEqual({ stage: "contactado", q: "sur", category: "contab", city: "Córdoba", minEmployees: 50, withValidEmail: true, whatsappPublic: true, assignedTo: "none", dueToday: true });
+    expect(f).toEqual({ stage: "contactado", q: "sur", category: "contab", city: "Córdoba", minEmployees: 50, withValidEmail: true, whatsappPublic: true, assignedTo: "none", dueToday: true, outreach: null, sequenceId: null });
   });
   it("arrays (param repetido) no son filtro", () => {
     expect(parseCompanyFilter({ etapa: ["nuevo", "cliente"] }).stage).toBeNull();
@@ -65,5 +66,20 @@ describe("applyCompanyFilter", () => {
   });
   it("fin del día AR", () => {
     expect(endOfArgentinaDayIso(new Date("2026-12-17T01:00:00Z"))).toBe("2026-12-17T02:59:59.999Z");
+  });
+});
+
+describe("filtro por secuencia de correos", () => {
+  it("estado en curso / sin secuencia / secuencia puntual", () => {
+    expect(applyCompanyFilter(new Spy(), parseCompanyFilter({ secuencia: "en_curso" })).ops).toEqual(["in outreach_status active,sending"]);
+    expect(applyCompanyFilter(new Spy(), parseCompanyFilter({ secuencia: "ninguna" })).ops).toEqual(["is outreach_status null"]);
+    const id = "6e9655a5-3bcf-4779-913f-2d81ff6e88b2";
+    expect(applyCompanyFilter(new Spy(), parseCompanyFilter({ seq: id })).ops).toEqual([`eq outreach_sequence_id ${id}`]);
+  });
+  it("valores inventados se ignoran", () => {
+    const f = parseCompanyFilter({ secuencia: "toString", seq: "no-es-uuid" });
+    expect(f.outreach).toBeNull();
+    expect(f.sequenceId).toBeNull();
+    expect(hasActiveCompanyFilters(parseCompanyFilter({ secuencia: "respondio" }))).toBe(true);
   });
 });

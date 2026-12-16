@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Mail, Phone } from "lucide-react";
 import { STAGE_LABELS, type CompanyStage } from "@/lib/prospecting/stages";
 import { CompanyDetailSheet } from "./company-detail";
+import { OutreachBadge, type SequenceInfo } from "./outreach-badge";
 
 export interface CompanyRow {
   id: string;
@@ -20,6 +21,10 @@ export interface CompanyRow {
   assigned_agent_id: string | null;
   next_followup_at: string | null;
   enrich_status: string;
+  outreach_status: string | null;
+  outreach_sequence_id: string | null;
+  outreach_sent: number;
+  outreach_next_at: string | null;
 }
 
 const STAGE_CLASS: Record<CompanyStage, string> = {
@@ -64,6 +69,7 @@ export function CompanyList({
   asesores,
   names,
   initialOpenId = null,
+  sequences = {},
 }: {
   rows: CompanyRow[];
   sellerName: string;
@@ -71,6 +77,7 @@ export function CompanyList({
   asesores: { id: string; name: string }[];
   names: Record<string, string>;
   initialOpenId?: string | null;
+  sequences?: Record<string, SequenceInfo>;
 }) {
   // ?empresa=<id> (aviso de respuesta) abre la ficha aunque no esté en esta página.
   const [openId, setOpenId] = useState<string | null>(initialOpenId);
@@ -91,6 +98,7 @@ export function CompanyList({
                 <span className={`rounded-full px-2 py-0.5 text-xs ${STAGE_CLASS[r.stage]}`}>{STAGE_LABELS[r.stage]}</span>
                 <EmailBadge row={r} />
                 {r.phone_e164 && <Phone className="size-3.5 text-muted-foreground" />}
+                <OutreachBadge row={r} sequences={sequences} compact />
                 {r.employees_est != null && <span className="text-xs text-muted-foreground">~{r.employees_est} emp.</span>}
                 {r.next_followup_at && <span className="text-xs text-muted-foreground">seguir {followupLabel(r.next_followup_at)}</span>}
               </span>
@@ -111,6 +119,7 @@ export function CompanyList({
               <th className="px-3 py-2 text-right font-medium">Empleados</th>
               <th className="px-3 py-2 text-right font-medium">Reseñas</th>
               <th className="px-3 py-2 font-medium">Etapa</th>
+              <th className="px-3 py-2 font-medium">Secuencia</th>
               <th className="px-3 py-2 font-medium">Seguir</th>
               {isAdmin && <th className="px-3 py-2 font-medium">Asesor</th>}
               <th className="px-3 py-2 text-right font-medium">Prioridad</th>
@@ -128,6 +137,7 @@ export function CompanyList({
                 <td className="px-3 py-2">
                   <span className={`rounded-full px-2 py-0.5 text-xs ${STAGE_CLASS[r.stage]}`}>{STAGE_LABELS[r.stage]}</span>
                 </td>
+                <td className="px-3 py-2"><OutreachBadge row={r} sequences={sequences} /></td>
                 <td className="px-3 py-2 text-xs text-muted-foreground">{followupLabel(r.next_followup_at)}</td>
                 {isAdmin && (
                   <td className="px-3 py-2 text-xs text-muted-foreground">

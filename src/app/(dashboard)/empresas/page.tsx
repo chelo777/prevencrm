@@ -16,6 +16,8 @@ import { SearchSummary } from "./search-summary";
 import { loadSearchSummary } from "@/lib/prospecting/search-summary";
 import { BulkEnrollDialog } from "./bulk-enroll-dialog";
 import { OutreachStatus } from "./outreach-status";
+import { OutreachFunnelView } from "./outreach-funnel";
+import { loadOutreachFunnel } from "@/lib/outreach/funnel";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +28,7 @@ export const dynamic = "force-dynamic";
 
 const PER_PAGE = 25;
 const LIST_COLUMNS =
-  "id, name, category, city, phone_e164, best_email, best_email_status, employees_est, reviews, priority, stage, assigned_agent_id, next_followup_at, enrich_status";
+  "id, name, category, city, phone_e164, best_email, best_email_status, employees_est, reviews, priority, stage, assigned_agent_id, next_followup_at, enrich_status, outreach_status, outreach_sequence_id, outreach_sent, outreach_next_at";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -94,6 +96,14 @@ export default async function EmpresasPage({ searchParams }: { searchParams: Sea
   }
 
   const eligibleCount = await eligibleCountP;
+  const [funnel, seqRes] = await Promise.all([
+    loadOutreachFunnel(supabase, accountId, { isAdmin, userId }),
+    supabase.from("email_sequences").select("id, name, sequence_steps(count)").eq("account_id", accountId),
+  ]);
+  const sequences: Record<string, { name: string; steps: number }> = {};
+  for (const s of (seqRes.data ?? []) as { id: string; name: string; sequence_steps: { count: number }[] }[]) {
+    sequences[s.id] = { name: s.name, steps: s.sequence_steps?.[0]?.count ?? 0 };
+  }
   const rows = (listRes.data ?? []) as CompanyRow[];
   const total = listRes.count ?? 0;
   const pages = Math.max(1, Math.ceil(total / PER_PAGE));
@@ -174,9 +184,11 @@ export default async function EmpresasPage({ searchParams }: { searchParams: Sea
 
       {isAdmin && <OutreachStatus accountId={accountId} />}
 
+      {funnel && <OutreachFunnelView funnel={funnel} />}
+
       {summary && <SearchSummary recent={summary.recent} rubros={summary.rubros} showCost={isAdmin} />}
 
-      <CompanyFilters asesores={isAdmin ? asesores : []} />
+      <CompanyFilters asesores={isAdmin ? asesores : []} sequences={Object.entries(sequences).map(([id, s]) => ({ id, name: s.name }))} />
 
       {rows.length === 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border p-10 text-center">
@@ -195,6 +207,7 @@ export default async function EmpresasPage({ searchParams }: { searchParams: Sea
           asesores={asesores}
           names={names}
           initialOpenId={typeof params.empresa === "string" ? params.empresa : null}
+          sequences={sequences}
         />
       )}
 

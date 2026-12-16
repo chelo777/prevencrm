@@ -4,11 +4,26 @@
 // listar) y el export CSV / acciones masivas (para operar), y el servidor lo
 // acota por rol antes de tocar la base (segunda puerta; la RLS es el muro).
 //
-// URL: ?etapa=&q=&rubro=&ciudad=&emp=&correo=&wa=&asesor=&seguir=
+// URL: ?etapa=&q=&rubro=&ciudad=&emp=&correo=&wa=&asesor=&seguir=&secuencia=&seq=
 // ============================================================
 
 import type { AccountRole } from "@/lib/auth/roles";
 import { isCompanyStage, type CompanyStage } from "./stages";
+
+/** Estado de la secuencia de correos (columna companies.outreach_status, migración 059). */
+export const OUTREACH_FILTERS = {
+  en_curso: { label: "En curso", statuses: ["active", "sending"] },
+  respondio: { label: "Respondió", statuses: ["replied"] },
+  sin_respuesta: { label: "Terminó sin respuesta", statuses: ["finished"] },
+  rebote_baja: { label: "Rebotó o pidió la baja", statuses: ["bounced", "unsubscribed"] },
+  detenida: { label: "Detenida", statuses: ["stopped", "failed"] },
+  ninguna: { label: "Sin secuencia", statuses: [] as string[] },
+} as const;
+export type OutreachFilterKey = keyof typeof OUTREACH_FILTERS;
+function isOutreachFilter(v: unknown): v is OutreachFilterKey {
+  return typeof v === "string" && Object.prototype.hasOwnProperty.call(OUTREACH_FILTERS, v);
+}
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface CompanyFilter {
   stage: CompanyStage | null;
@@ -26,6 +41,10 @@ export interface CompanyFilter {
   assignedTo: string | null;
   /** Solo las que tienen seguimiento vencido o para hoy. */
   dueToday: boolean;
+  /** Estado de la secuencia de correos. */
+  outreach: OutreachFilterKey | null;
+  /** Una secuencia puntual. */
+  sequenceId: string | null;
 }
 
 type RawParams = Record<string, string | string[] | undefined>;
@@ -54,6 +73,8 @@ export function parseCompanyFilter(params: RawParams): CompanyFilter {
     whatsappPublic: str(params.wa) === "1",
     assignedTo: str(params.asesor, 40),
     dueToday: str(params.seguir) === "hoy",
+    outreach: isOutreachFilter(str(params.secuencia)) ? (str(params.secuencia) as OutreachFilterKey) : null,
+    sequenceId: UUID.test(str(params.seq, 40) ?? "") ? (str(params.seq, 40) as string) : null,
   };
 }
 
@@ -70,7 +91,7 @@ export function scopeCompanyFilterToRole(
 export function hasActiveCompanyFilters(f: CompanyFilter): boolean {
   return Boolean(
     f.stage || f.q || f.category || f.city || f.minEmployees || f.withValidEmail ||
-      f.whatsappPublic || f.assignedTo || f.dueToday,
+      f.whatsappPublic || f.assignedTo || f.dueToday || f.outreach || f.sequenceId,
   );
 }
 
@@ -90,6 +111,7 @@ export function applyCompanyFilter<
     lte(col: string, val: unknown): Q;
     ilike(col: string, pattern: string): Q;
     not(col: string, op: string, val: unknown): Q;
+    in(col: string, vals: readonly unknown[]): Q;
   },
 >(query: Q, f: CompanyFilter, now: Date = new Date()): Q {
   let q = query;
@@ -115,5 +137,8 @@ export function applyCompanyFilter<
     q = q.not("next_followup_at", "is", null);
     q = q.lte("next_followup_at", endOfArgentinaDayIso(now));
   }
+  if (f.outreach === "ninguna") q = q.is("outreach_status", null);
+  else if (f.outreach) q = q.in("outreach_status", OUTREACH_FILTERS[f.outreach].statuses);
+  if (f.sequenceId) q = q.eq("outreach_sequence_id", f.sequenceId);
   return q;
 }
