@@ -21,6 +21,10 @@ export interface StageOption {
   id: string;
   name: string;
   color: string;
+  // Embudo al que pertenece la etapa. Una tarjeta solo se mueve entre las
+  // etapas de SU embudo (el server lo valida en /api/leads/stage).
+  pipelineId?: string;
+  pipelineName?: string;
 }
 
 export function StageSelect({

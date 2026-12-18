@@ -62,6 +62,7 @@ interface LeadRow {
   deal: {
     id: string;
     stage_id: string;
+    pipeline_id: string;
     assigned_agent_id: string | null;
   } | null;
 }
@@ -167,7 +168,7 @@ export default async function LeadsPage({ searchParams }: PageProps) {
     await Promise.all([
       supabase
         .from("pipelines")
-        .select("id, stages:pipeline_stages(id, name, color, position)")
+        .select("id, name, stages:pipeline_stages(id, name, color, position)")
         .eq("account_id", accountId),
       supabase.from("tags").select("id, name, color").order("name"),
       asesorasP ??
@@ -184,12 +185,36 @@ export default async function LeadsPage({ searchParams }: PageProps) {
         Promise.resolve({ data: null as { contact_id: string | null } | null }),
     ]);
 
-  const stages: StageOption[] = ((pipelinesRes.data ?? []) as {
+  // Etapas agrupadas por embudo: cada lead solo puede moverse entre las de
+  // su propio embudo. Mezclarlas dejaba dos "Nuevo"/"Cotizado" indistinguibles
+  // y permitía pasar un contacto de otra base a una etapa que dispara CAPI.
+  const pipelineRows = (pipelinesRes.data ?? []) as {
+    id: string;
+    name: string;
     stages?: { id: string; name: string; color: string; position: number }[];
-  }[])
-    .flatMap((p) => p.stages ?? [])
-    .sort((a, b) => a.position - b.position)
-    .map((s) => ({ id: s.id, name: s.name, color: s.color }));
+  }[];
+  const stagesByPipeline = new Map<string, StageOption[]>();
+  for (const p of pipelineRows) {
+    stagesByPipeline.set(
+      p.id,
+      [...(p.stages ?? [])]
+        .sort((a, b) => a.position - b.position)
+        .map((s) => ({
+          id: s.id,
+          name: s.name,
+          color: s.color,
+          pipelineId: p.id,
+          pipelineName: p.name,
+        })),
+    );
+  }
+  const stages: StageOption[] = [...stagesByPipeline.values()].flat();
+  const multiPipeline = stagesByPipeline.size > 1;
+  const stageFilterOptions = stages.map((s) => ({
+    id: s.id,
+    name: s.name,
+    group: multiPipeline ? s.pipelineName : undefined,
+  }));
   const tagChips = (tagsRes.data ?? []) as TagChip[];
   const tagOptions = tagChips.map((t) => ({ id: t.id, name: t.name }));
 
@@ -236,8 +261,8 @@ export default async function LeadsPage({ searchParams }: PageProps) {
     : "contact:contacts(id, name, phone, contact_tags(tags(id, name, color)))";
   const needInnerDeal = Boolean(stageFilter || asesoraFilter);
   const dealEmbed = needInnerDeal
-    ? "deal:deals!inner(id, stage_id, assigned_agent_id)"
-    : "deal:deals(id, stage_id, assigned_agent_id)";
+    ? "deal:deals!inner(id, stage_id, pipeline_id, assigned_agent_id)"
+    : "deal:deals(id, stage_id, pipeline_id, assigned_agent_id)";
 
   let query = supabase
     .from("leads")
@@ -335,7 +360,7 @@ export default async function LeadsPage({ searchParams }: PageProps) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <LeadFilters
-            stages={stages}
+            stages={stageFilterOptions}
             tags={tagOptions}
             asesoras={asesoras.map((a) => ({
               id: a.user_id,
@@ -411,6 +436,11 @@ export default async function LeadsPage({ searchParams }: PageProps) {
                 <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
                   Ingresó {fmtDate(lead.created_at)}
                 </p>
+                {(lead.campaign_name || lead.form_name) && (
+                  <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                    {lead.campaign_name || lead.form_name}
+                  </p>
+                )}
 
                 {leadTags.length > 0 && (
                   <div className="mt-1.5">
@@ -422,7 +452,7 @@ export default async function LeadsPage({ searchParams }: PageProps) {
                   {lead.deal ? (
                     <StageSelect
                       dealId={lead.deal.id}
-                      stages={stages}
+                      stages={stagesByPipeline.get(lead.deal.pipeline_id) ?? stages}
                       initialStageId={lead.deal.stage_id}
                     />
                   ) : (
@@ -520,7 +550,7 @@ export default async function LeadsPage({ searchParams }: PageProps) {
                     {lead.deal ? (
                       <StageSelect
                         dealId={lead.deal.id}
-                        stages={stages}
+                        stages={stagesByPipeline.get(lead.deal.pipeline_id) ?? stages}
                         initialStageId={lead.deal.stage_id}
                       />
                     ) : (

@@ -62,6 +62,7 @@ interface StageOption {
   id: string;
   name: string;
   color: string;
+  pipelineId: string;
 }
 
 // Capitas (VBO): entero 1–20. Vale para el input local y como requisito
@@ -314,20 +315,27 @@ export function ContactDetailView({
     if (!accountId) return;
     const { data } = await supabase
       .from('pipelines')
-      .select('stages:pipeline_stages(id, name, color, position)')
+      .select('id, stages:pipeline_stages(id, name, color, position)')
       .eq('account_id', accountId);
     const flat = (data ?? [])
       .flatMap(
         (p) =>
-          (p.stages ?? []) as {
-            id: string;
-            name: string;
-            color: string;
-            position: number;
-          }[],
+          (
+            (p.stages ?? []) as {
+              id: string;
+              name: string;
+              color: string;
+              position: number;
+            }[]
+          ).map((s) => ({ ...s, pipelineId: p.id as string })),
       )
       .sort((a, b) => a.position - b.position)
-      .map((s) => ({ id: s.id, name: s.name, color: s.color }));
+      .map((s) => ({
+        id: s.id,
+        name: s.name,
+        color: s.color,
+        pipelineId: s.pipelineId,
+      }));
     setStages(flat);
   }, [accountId, supabase]);
 
@@ -775,7 +783,14 @@ export function ContactDetailView({
                           className="cursor-pointer appearance-none rounded-full py-1 pl-2.5 pr-6 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           style={{ backgroundColor: `${color}22`, color }}
                         >
-                          {stages.map((s) => (
+                          {/* Solo las etapas del embudo de esta tarjeta. */}
+                          {stages
+                            .filter(
+                              (s) =>
+                                !deals[0].pipeline_id ||
+                                s.pipelineId === deals[0].pipeline_id,
+                            )
+                            .map((s) => (
                             <option key={s.id} value={s.id}>
                               {s.name}
                             </option>

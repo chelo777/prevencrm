@@ -33,6 +33,22 @@ export async function POST(req: Request) {
       );
     }
 
+    // La etapa destino tiene que ser del MISMO embudo que la tarjeta. Sin
+    // esto, la bandeja podía mandar un contacto de otra base a una etapa de
+    // "Leads Prepaga" (y disparar CAPI a Meta) o sacar un lead de Meta de su
+    // embudo. Los embudos se leen filtrados por cuenta.
+    const { data: stageRow } = await ctx.supabase
+      .from("pipeline_stages")
+      .select("pipeline_id, pipeline:pipelines!inner(account_id)")
+      .eq("id", stageId)
+      .eq("pipeline.account_id", ctx.accountId)
+      .maybeSingle();
+    const stagePipelineId = (stageRow as { pipeline_id?: string } | null)
+      ?.pipeline_id;
+    if (!stagePipelineId) {
+      return NextResponse.json({ error: "Etapa inexistente" }, { status: 400 });
+    }
+
     // Update bajo RLS (deals_update: admin, o agent dueño del deal). El
     // .select() nos deja detectar 0 filas — el modo de falla silencioso que
     // el cliente no podía ver.
@@ -41,6 +57,7 @@ export async function POST(req: Request) {
       .update({ stage_id: stageId })
       .eq("id", dealId)
       .eq("account_id", ctx.accountId)
+      .eq("pipeline_id", stagePipelineId)
       .select("id, stage_id");
 
     if (error) {
@@ -48,7 +65,7 @@ export async function POST(req: Request) {
     }
     if (!data || data.length === 0) {
       return NextResponse.json(
-        { error: "No se pudo cambiar la etapa (sin permiso o lead inexistente)" },
+        { error: "No se pudo cambiar la etapa (sin permiso, lead inexistente o etapa de otro embudo)" },
         { status: 403 },
       );
     }

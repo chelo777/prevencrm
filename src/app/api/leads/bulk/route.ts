@@ -151,11 +151,26 @@ export async function POST(req: Request) {
         .filter((id): id is string => Boolean(id));
       if (dealIds.length === 0) return NextResponse.json({ ok: true, affected: 0 });
 
+      // Solo se mueven las tarjetas del mismo embudo que la etapa destino
+      // (ver /api/leads/stage): las de otro embudo quedan como están.
+      const { data: stageRow } = await ctx.supabase
+        .from("pipeline_stages")
+        .select("pipeline_id, pipeline:pipelines!inner(account_id)")
+        .eq("id", stageId)
+        .eq("pipeline.account_id", ctx.accountId)
+        .maybeSingle();
+      const stagePipelineId = (stageRow as { pipeline_id?: string } | null)
+        ?.pipeline_id;
+      if (!stagePipelineId) {
+        return NextResponse.json({ error: "Etapa inexistente" }, { status: 400 });
+      }
+
       const { data: updated, error } = await ctx.supabase
         .from("deals")
         .update({ stage_id: stageId })
         .in("id", dealIds)
         .eq("account_id", ctx.accountId)
+        .eq("pipeline_id", stagePipelineId)
         .select("id");
       if (error) return NextResponse.json({ error: error.message }, { status: 400 });
       affected = (updated ?? []).length;

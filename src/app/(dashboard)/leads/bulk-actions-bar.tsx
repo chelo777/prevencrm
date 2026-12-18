@@ -148,6 +148,10 @@ export function BulkActionsBar({
                     style={{ backgroundColor: `${s.color}22`, color: s.color }}
                   >
                     {s.name}
+                    {s.pipelineName &&
+                    stages.some((o) => o.pipelineId !== s.pipelineId)
+                      ? ` · ${s.pipelineName}`
+                      : ""}
                   </button>
                 ))}
               </div>

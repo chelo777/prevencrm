@@ -18,6 +18,8 @@ import { PERIOD_LABELS, PERIOD_OPTIONS } from "@/lib/date-range";
 interface Option {
   id: string;
   name: string;
+  // Solo etapas: nombre del embudo, cuando la cuenta tiene más de uno.
+  group?: string;
 }
 
 export function LeadFilters({
@@ -103,11 +105,23 @@ export function LeadFilters({
         className={selectClass}
       >
         <option value="">Todas las etapas</option>
-        {stages.map((s) => (
-          <option key={s.id} value={s.id}>
-            {s.name}
-          </option>
-        ))}
+        {stages.some((s) => s.group)
+          ? [...new Set(stages.map((s) => s.group ?? ""))].map((g) => (
+              <optgroup key={g} label={g}>
+                {stages
+                  .filter((s) => (s.group ?? "") === g)
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+              </optgroup>
+            ))
+          : stages.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
       </select>
 
       {tags.length > 0 && (
