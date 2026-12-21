@@ -1,0 +1,62 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { ingest, sources } = vi.hoisted(() => ({ ingest: vi.fn(), sources: vi.fn() }));
+vi.mock("@/lib/automations/admin-client", () => ({ supabaseAdmin: () => ({}) }));
+vi.mock("@/lib/leads/ingest", () => ({ ingestLead: ingest }));
+vi.mock("@/lib/push/lead-alerts", () => ({ notifyNewLeads: vi.fn() }));
+vi.mock("@/lib/leads/repository", () => ({
+  createLeadRepository: () => ({}),
+  metaSourceAsLeadSource: (s: unknown) => s,
+  loadActiveMetaApiSources: sources,
+}));
+import { OPTIONS, POST } from "./route";
+
+const ORIGIN = "https://asesoresprevencion.com.ar";
+const valid = {
+  requestId: "3f0c8a52-6a53-4a0e-9d0e-0d6f3c1b2a11", nombre: "Persona Prueba",
+  email: "prueba@example.com", telephoneArea: "351", telephoneNumber: "5550000",
+  workTypeId: "1", codigoPostal: "5000", localidad: "Córdoba", provincia: "Córdoba", titularAge: "34",
+};
+let ip = 0;
+const post = (body: unknown, origin = ORIGIN, addr = `10.0.0.${++ip}`) =>
+  POST(new Request("http://x/api/external/leads", {
+    method: "POST", headers: { origin, "x-forwarded-for": addr }, body: JSON.stringify(body),
+  }));
+
+beforeEach(() => {
+  ingest.mockReset().mockResolvedValue({ outcome: "processed" });
+  sources.mockReset().mockResolvedValue([{ id: "s1", accountId: "a1", autoAssign: true }]);
+  vi.stubEnv("LANDING_LEAD_SOURCE_ID", "s1");
+});
+
+describe("POST /api/external/leads", () => {
+  it("guarda un pedido válido", async () => {
+    const res = await post(valid);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("access-control-allow-origin")).toBe(ORIGIN);
+    expect(ingest).toHaveBeenCalledOnce();
+  });
+  it("rechaza otros orígenes", async () => {
+    expect((await post(valid, "https://otro.com")).status).toBe(403);
+    expect((await OPTIONS(new Request("http://x", { headers: { origin: "https://otro.com" } }))).status).toBe(403);
+    expect(ingest).not.toHaveBeenCalled();
+  });
+  it("no guarda datos inválidos ni bots", async () => {
+    expect((await post({ ...valid, email: "x" })).status).toBe(400);
+    expect((await post({ ...valid, website: "spam" })).status).toBe(200);
+    expect(ingest).not.toHaveBeenCalled();
+  });
+  it("apagada si falta configurar la fuente", async () => {
+    vi.stubEnv("LANDING_LEAD_SOURCE_ID", "");
+    expect((await post(valid)).status).toBe(503);
+  });
+  it("informa el error si no pudo guardar", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    ingest.mockRejectedValue(new Error("db"));
+    expect((await post(valid)).status).toBe(500);
+  });
+  it("limita los pedidos por IP", async () => {
+    for (let i = 0; i < 10; i++) await post(valid, ORIGIN, "9.9.9.9");
+    expect((await post(valid, ORIGIN, "9.9.9.9")).status).toBe(429);
+  });
+});
