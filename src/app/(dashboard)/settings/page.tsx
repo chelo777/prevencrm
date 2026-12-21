@@ -14,6 +14,7 @@ import { TemplateManager } from '@/components/settings/template-manager';
 import { FieldsAndTagsPanel } from '@/components/settings/fields-and-tags-panel';
 import { MembersTab } from '@/components/settings/members-tab';
 import { ApiKeysSettings } from '@/components/settings/api-keys-settings';
+import { LandingConfigPanel } from '@/components/settings/landing-config-panel';
 import {
   resolveSection,
   SECTION_META,
@@ -64,6 +65,7 @@ export default function SettingsPage() {
     templates: <TemplateManager />,
     fields: <FieldsAndTagsPanel />,
     members: <MembersTab />,
+    landing: <LandingConfigPanel />,
     api: <ApiKeysSettings />,
   };
 

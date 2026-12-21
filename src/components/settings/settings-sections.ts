@@ -1,5 +1,6 @@
 import {
   FileText,
+  Globe,
   KeyRound,
   LayoutGrid,
   Palette,
@@ -28,6 +29,7 @@ export const SETTINGS_SECTIONS = [
   'templates',
   'fields',
   'members',
+  'landing',
   'api',
 ] as const;
 
@@ -55,6 +57,8 @@ export const SECTION_META: Record<SettingsSection, SectionMeta> = {
   fields: { id: 'fields', label: 'Campos y etiquetas', icon: Tags, group: 'workspace' },
   // Miembros: solo admin — un agente no debe ver quiénes compran datos.
   members: { id: 'members', label: 'Miembros del equipo', icon: UsersRound, group: 'workspace', adminOnly: true },
+  // Medición de la landing: IDs de píxel/Analytics. Solo admin.
+  landing: { id: 'landing', label: 'Sitio web y medición', icon: Globe, group: 'workspace', adminOnly: true },
   api: { id: 'api', label: 'Claves de API', icon: KeyRound, group: 'workspace' },
 };
 

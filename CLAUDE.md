@@ -308,6 +308,37 @@ una empresa recién pasa a contacto + deal (embudo "Corporativo", creado solo po
 
 ---
 
+## Medición de la landing (`src/lib/landing/`, migración 060)
+
+Configuración → **Sitio web y medición** (solo admin): IDs del píxel de Meta, Google
+Analytics, Google Ads y Tag Manager, y qué eventos registrar. La landing
+(`prevencionLP/tracking.ts`) los lee de `GET /api/external/landing/config` al cargar:
+cambiar un ID no requiere tocar código ni volver a publicar la web.
+
+- **Solo IDs públicos en la base** (`landing_config.config`). Los tokens siguen en env.
+- **La medición nunca depende del CRM:** el endpoint público no falla (ante error o tabla
+  inexistente devuelve `DEFAULT_LANDING_CONFIG`), y la landing cae a la última
+  configuración guardada en `localStorage` y después a la de fábrica.
+- **Egress:** el endpoint guarda la configuración 60 s en memoria (`store.ts`) y se
+  invalida al guardar; la landing además arranca con su copia local y renueva por detrás.
+- **Cuenta:** la landing lee la de la fuente `LANDING_LEAD_SOURCE_ID`. El panel avisa si
+  el admin está en otra cuenta (`servesLanding`).
+- **Los IDs se validan dos veces** con el mismo formato (CRM al guardar, landing al leer):
+  terminan dentro de la URL de un script.
+- **Comprobar** (`POST /api/account/landing-config/check`, `checks.ts`): la web responde,
+  el píxel existe (Graph API con el token de CAPI) y el contenedor de GTM existe. Para
+  Analytics y Ads **no se afirma existencia**: Google sirve `gtag/js` con 200 para
+  cualquier ID con formato válido (estado `info`).
+- **Prueba en vivo:** el panel abre la landing con `?lp_test=<token>` (HMAC de
+  `ENCRYPTION_KEY`, 15 min, `test-token.ts`). La landing saca el token de la URL antes de
+  cargar nada, mide qué cargó y lo informa a `POST /api/external/landing/test-report`
+  (`landing_config.last_test`). Detecta bloqueadores y IDs que no quedaron activos.
+- **Eventos:** `Lead` (con `eventID` = `requestId`, listo para deduplicar con CAPI),
+  `Contact` (un oyente para todo enlace `wa.me`) y `FormStep1`. Las respuestas del
+  formulario nunca se envían; la coincidencia avanzada manda solo correo y celular.
+
+---
+
 ## Escrituras durables desde el celular (`src/lib/durable-write.ts`)
 
 **Regla: toda escritura que un asesor hace desde el celular va por endpoint +
@@ -466,6 +497,7 @@ control que se toque con el pulgar.
 057 — Prospección de empresas (companies, company_emails, company_notes, prospect_searches, prospect_treg_calls, activity_log.company_id)
 058 — Correos de prospección (email_sequences, sequence_steps, outreach_enrollments, outreach_messages, email_suppressions, outreach_mailbox_state, notifications.company_id)
 059 — Estado de secuencia en companies (outreach_status/sequence_id/sent/next_at, mantenido por trigger sobre outreach_enrollments)
+060 — Medición de la landing (landing_config: IDs de píxel/Analytics/Ads/GTM + última prueba en vivo)
 ```
 
 ---
