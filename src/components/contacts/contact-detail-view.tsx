@@ -47,6 +47,7 @@ import {
   ClipboardList,
 } from 'lucide-react';
 import { humanizeFieldName, humanizeFormValue } from '@/lib/leads/humanize';
+import { arrangeFormRows, formSummary } from '@/lib/leads/form-view';
 
 interface ContactDetailViewProps {
   open: boolean;
@@ -950,7 +951,7 @@ export function ContactDetailView({
                   </div>
                 ) : (
                   (() => {
-                    const formRows = customFields
+                    const answered = customFields
                       .map((f) => ({
                         name: f.field_name,
                         value: customValues[f.id] ?? '',
@@ -959,8 +960,9 @@ export function ContactDetailView({
                         (r) =>
                           r.value.trim() &&
                           r.name.trim().toLowerCase() !== 'id',
-                      )
-                      .sort((a, b) => a.name.localeCompare(b.name, 'es'));
+                      );
+                    const formRows = arrangeFormRows(answered);
+                    const summary = formSummary(answered);
                     if (formRows.length === 0) {
                       return (
                         <p className="py-8 text-center text-sm text-muted-foreground">
@@ -970,6 +972,12 @@ export function ContactDetailView({
                     }
                     return (
                       <dl className="space-y-2">
+                        {summary && (
+                          <div className="rounded-lg border border-primary/30 bg-primary/5 p-3">
+                            <dt className="text-xs font-medium text-primary">Resumen para cotizar</dt>
+                            <dd className="mt-0.5 text-sm font-medium text-foreground">{summary}</dd>
+                          </div>
+                        )}
                         {formRows.map((r) => (
                           <div
                             key={r.name}

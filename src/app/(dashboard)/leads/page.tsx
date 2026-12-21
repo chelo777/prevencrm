@@ -437,8 +437,9 @@ export default async function LeadsPage({ searchParams }: PageProps) {
                   Ingresó {fmtDate(lead.created_at)}
                 </p>
                 {(lead.campaign_name || lead.form_name) && (
-                  <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                    {lead.campaign_name || lead.form_name}
+                  <p className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+                    {isWebLead(lead.meta_lead_id) && <WebBadge />}
+                    <span className="truncate">{lead.campaign_name || lead.form_name}</span>
                   </p>
                 )}
 
@@ -565,6 +566,7 @@ export default async function LeadsPage({ searchParams }: PageProps) {
                     )}
                   </td>
                   <td className="hidden max-w-[12rem] truncate px-4 py-3 text-muted-foreground xl:table-cell">
+                    {isWebLead(lead.meta_lead_id) && <WebBadge />}{" "}
                     {lead.campaign_name || lead.form_name || "—"}
                   </td>
                   {isAdmin && (
@@ -639,5 +641,19 @@ export default async function LeadsPage({ searchParams }: PageProps) {
       <BulkActionsBar stages={stages} tags={tagChips} />
       </LeadSelectionProvider>
     </LeadDetailProvider>
+  );
+}
+
+// Los pedidos de la landing entran con id "web:<uuid>"; los de Meta, con el id numérico de Meta.
+const isWebLead = (metaLeadId: string | null) => Boolean(metaLeadId?.startsWith("web:"));
+
+function WebBadge() {
+  return (
+    <span
+      title="Entró por el formulario de asesoresprevencion.com.ar"
+      className="inline-flex shrink-0 items-center rounded-full bg-sky-500/15 px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-sky-700 dark:text-sky-300"
+    >
+      Web
+    </span>
   );
 }
