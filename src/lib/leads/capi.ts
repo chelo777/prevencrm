@@ -45,6 +45,17 @@ export interface CapiContact {
   city?: string | null;
   /** Código postal (custom field "Código Postal"). Alfanumérico, hasheado. */
   zip?: string | null;
+  /** País ISO de 2 letras ("ar"), hasheado. Solo lo mandan los leads web. */
+  country?: string | null;
+}
+
+/** Señales de la visita de un lead de la landing (tabla lead_web_signals). */
+export interface WebSignals {
+  fbp: string | null;
+  fbc: string | null;
+  clientIp: string | null;
+  userAgent: string | null;
+  sourceUrl: string | null;
 }
 
 /** Ciudad al formato de Meta: minúsculas, sin acentos, solo letras. */
@@ -99,6 +110,9 @@ export function buildUserData(contact: CapiContact): Record<string, string[]> {
     const zp = normalizeZip(contact.zip);
     if (zp) data.zp = [sha256(zp)];
   }
+  if (contact.country && /^[a-z]{2}$/i.test(contact.country.trim())) {
+    data.country = [sha256(contact.country.trim().toLowerCase())];
+  }
 
   return data;
 }
@@ -116,7 +130,20 @@ export interface SendConversionInput {
   /** VBO: capitas del deal. Si es null/undefined, NO se manda custom_data
    *  (nunca se sella un value=1 basura). */
   value?: number | null;
+  /**
+   * Lead de la landing (sin lead_id de Meta). `origin` decide la forma:
+   *  · "website": el pedido de cotización, en el momento. Lleva página, IP y
+   *    navegador, y se deduplica con el evento del píxel por event_id.
+   *  · "crm": un cambio de etapa posterior. Va como evento del CRM, con las
+   *    cookies de la visita para que Meta lo ate al clic.
+   */
+  web?: (WebSignals & { origin: "website" | "crm" }) | null;
+  /** Corta el envío si Meta no responde (el pedido web no puede esperar). */
+  timeoutMs?: number;
 }
+
+/** Nombre con el que el CRM se identifica en los eventos de etapa web. */
+const LEAD_EVENT_SOURCE = "PrevenCRM";
 
 /** Payload del evento (puro, testeable). */
 export function buildEventPayload(input: SendConversionInput): {
@@ -132,14 +159,36 @@ export function buildEventPayload(input: SendConversionInput): {
       user_data.lead_id = Number.isSafeInteger(n) ? n : numeric;
     }
   }
+  const web = input.web ?? null;
+  // Sin navegador no es un evento "website" válido para Meta.
+  const website = web?.origin === "website" && !!web.userAgent;
+  if (web) {
+    // Identificadores de la visita: van en claro (Meta no los quiere hasheados).
+    if (web.fbp) user_data.fbp = web.fbp;
+    if (web.fbc) user_data.fbc = web.fbc;
+    if (website) {
+      user_data.client_user_agent = web.userAgent;
+      if (web.clientIp) user_data.client_ip_address = web.clientIp;
+    }
+  }
   const event: Record<string, unknown> = {
     event_name: input.eventName,
     event_time: input.eventTimeSec,
     event_id: input.eventId, // dedup server-side
-    action_source: "system_generated",
+    action_source: website ? "website" : "system_generated",
     user_data,
   };
-  if (input.value != null) event.custom_data = { value: input.value, currency: "ARS" };
+  if (website && web?.sourceUrl) event.event_source_url = web.sourceUrl;
+  const custom: Record<string, unknown> = {};
+  if (web && !website) {
+    custom.event_source = "crm";
+    custom.lead_event_source = LEAD_EVENT_SOURCE;
+  }
+  if (input.value != null) {
+    custom.value = input.value;
+    custom.currency = "ARS";
+  }
+  if (Object.keys(custom).length > 0) event.custom_data = custom;
   return { data: [event] };
 }
 
@@ -163,6 +212,7 @@ export async function sendConversion(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
+    signal: input.timeoutMs ? AbortSignal.timeout(input.timeoutMs) : undefined,
   });
   let body: unknown = null;
   try {
@@ -171,6 +221,30 @@ export async function sendConversion(
     body = await res.text();
   }
   return { ok: res.ok, status: res.status, body };
+}
+
+export interface WebCapiTarget {
+  datasetId: string;
+  accessToken: string;
+}
+
+export async function loadWebSignals(
+  admin: SupabaseClient,
+  leadId: string,
+): Promise<WebSignals | null> {
+  const { data } = await admin
+    .from("lead_web_signals")
+    .select("fbp, fbc, client_ip, user_agent, source_url")
+    .eq("lead_id", leadId)
+    .maybeSingle();
+  if (!data) return null;
+  return {
+    fbp: (data.fbp as string | null) ?? null,
+    fbc: (data.fbc as string | null) ?? null,
+    clientIp: (data.client_ip as string | null) ?? null,
+    userAgent: (data.user_agent as string | null) ?? null,
+    sourceUrl: (data.source_url as string | null) ?? null,
+  };
 }
 
 // ------------------------------------------------------------
@@ -242,6 +316,11 @@ export async function reconcileCapiForAccount(
   admin: SupabaseClient,
   config: CapiConfigRow,
   accessToken: string,
+  /**
+   * Píxel y token de la landing. Los leads "web:" van SIEMPRE ahí y nunca al
+   * conjunto de datos de los formularios; si es null, esperan sin enviarse.
+   */
+  webTarget: WebCapiTarget | null = null,
 ): Promise<CapiReconcileTotals> {
   const totals: CapiReconcileTotals = {
     candidates: 0,
@@ -359,6 +438,13 @@ export async function reconcileCapiForAccount(
   for (const lead of leads) {
     const leadId = lead.id as string;
     const eventId = `${leadId}:${config.event_name}`;
+    const isWeb = String(lead.meta_lead_id ?? "").startsWith("web:");
+    // Lead web sin píxel/token de la landing: no se reserva ni se envía, así
+    // sale solo cuando se configure.
+    if (isWeb && !webTarget) {
+      totals.skipped++;
+      continue;
+    }
 
     // ¿Ya enviado? (idempotencia por UNIQUE(lead_id, event_name)).
     const existingStatus = statusByLead.get(leadId);
@@ -419,12 +505,20 @@ export async function reconcileCapiForAccount(
         externalId: contactId,
         city,
         zip,
+        country: isWeb ? "ar" : null,
       };
     }
 
+    const signals = isWeb ? await loadWebSignals(admin, leadId) : null;
     const result = await sendConversion({
-      datasetId: config.dataset_id,
-      accessToken,
+      datasetId: isWeb && webTarget ? webTarget.datasetId : config.dataset_id,
+      accessToken: isWeb && webTarget ? webTarget.accessToken : accessToken,
+      web: isWeb
+        ? {
+            ...(signals ?? { fbp: null, fbc: null, clientIp: null, userAgent: null, sourceUrl: null }),
+            origin: "crm",
+          }
+        : null,
       eventName: config.event_name,
       eventId,
       eventTimeSec: Math.floor(Date.now() / 1000),
@@ -456,6 +550,8 @@ export async function reconcileCapiForAccount(
 /** Reconciliación de CAPI para todas las cuentas con config activa. */
 export async function reconcileAllCapi(
   admin: SupabaseClient,
+  /** Resuelve el píxel de la landing de una cuenta (web-capi.ts). */
+  resolveWebTarget?: (accountId: string) => Promise<WebCapiTarget | null>,
 ): Promise<CapiReconcileTotals> {
   const totals: CapiReconcileTotals = {
     candidates: 0,
@@ -478,12 +574,34 @@ export async function reconcileAllCapi(
     "configuración de CAPI",
   ) as CapiConfigRow[];
 
+  // Una resolución por cuenta, no por evento. Si falla, los leads web
+  // esperan; los de formularios salen igual.
+  const webTargets = new Map<string, WebCapiTarget | null>();
+  const webTargetFor = async (accountId: string): Promise<WebCapiTarget | null> => {
+    if (!resolveWebTarget) return null;
+    if (!webTargets.has(accountId)) {
+      let target: WebCapiTarget | null = null;
+      try {
+        target = await resolveWebTarget(accountId);
+      } catch (err) {
+        console.error("[capi] no se pudo leer el píxel de la landing:", err);
+      }
+      webTargets.set(accountId, target);
+    }
+    return webTargets.get(accountId) ?? null;
+  };
+
   for (const config of configs) {
     // Cada evento se reconcilia por separado: si uno falla, los demás igual
     // salen, y el fallo queda contado en `errors` (visible en la respuesta
     // del cron) en vez de pasar por una corrida sin novedades.
     try {
-      const t = await reconcileCapiForAccount(admin, config, accessToken);
+      const t = await reconcileCapiForAccount(
+        admin,
+        config,
+        accessToken,
+        await webTargetFor(config.account_id),
+      );
       totals.candidates += t.candidates;
       totals.sent += t.sent;
       totals.failed += t.failed;

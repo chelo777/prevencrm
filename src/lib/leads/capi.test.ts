@@ -8,6 +8,7 @@ import {
   reconcileAllCapi,
   reconcileCapiForAccount,
 } from "./capi";
+import { parseWebSignals } from "./web-capi";
 
 const sha256 = (v: string) => crypto.createHash("sha256").update(v).digest("hex");
 
@@ -304,5 +305,207 @@ describe("reconcileCapiForAccount — volumen", () => {
 
     expect(totals).toMatchObject({ sent: 5, errors: 1 });
     expect(errorLog).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ------------------------------------------------------------
+// Leads de la landing ("web:<uuid>"): van al píxel web, nunca al conjunto de
+// datos de los formularios, y sin lead_id de Meta.
+// ------------------------------------------------------------
+const signals = {
+  fbp: "fb.1.1700000000000.123456",
+  fbc: "fb.1.1700000000001.AbCd_-9",
+  clientIp: "203.0.113.5",
+  userAgent: "Mozilla/5.0",
+  sourceUrl: "https://asesoresprevencion.com.ar/",
+};
+
+describe("buildEventPayload — leads web", () => {
+  const web = { ...base, eventName: "Lead", eventId: "req-1", leadId: null };
+
+  it("pedido de cotización: evento website con las señales de la visita", () => {
+    const e = buildEventPayload({ ...web, web: { ...signals, origin: "website" } }).data[0];
+    expect(e.action_source).toBe("website");
+    expect(e.event_id).toBe("req-1");
+    expect(e.event_source_url).toBe(signals.sourceUrl);
+    expect(e.user_data).toEqual({
+      fbp: signals.fbp,
+      fbc: signals.fbc,
+      client_ip_address: signals.clientIp,
+      client_user_agent: signals.userAgent,
+    });
+    expect(e.custom_data).toBeUndefined();
+  });
+
+  it("sin navegador no se declara website", () => {
+    const e = buildEventPayload({
+      ...web,
+      web: { ...signals, userAgent: null, origin: "website" },
+    }).data[0];
+    expect(e.action_source).toBe("system_generated");
+    expect(e.event_source_url).toBeUndefined();
+    expect((e.user_data as Record<string, unknown>).client_ip_address).toBeUndefined();
+  });
+
+  it("cambio de etapa: evento del CRM con las cookies, sin IP ni navegador", () => {
+    const e = buildEventPayload({
+      ...web,
+      eventName: "calificado",
+      value: 3,
+      web: { ...signals, origin: "crm" },
+    }).data[0];
+    expect(e.action_source).toBe("system_generated");
+    expect(e.user_data).toEqual({ fbp: signals.fbp, fbc: signals.fbc });
+    expect(e.custom_data).toEqual({
+      event_source: "crm",
+      lead_event_source: "PrevenCRM",
+      value: 3,
+      currency: "ARS",
+    });
+  });
+
+  it("los leads de formularios no cambian de forma", () => {
+    const e = buildEventPayload(base).data[0];
+    expect(e.action_source).toBe("system_generated");
+    expect(e.custom_data).toBeUndefined();
+    expect(e.user_data).toEqual({ lead_id: 5 });
+  });
+
+  it("país hasheado solo si es un ISO de 2 letras", () => {
+    const u = buildUserData({ email: null, phone: null, name: null, country: "AR" });
+    expect(u.country).toEqual([sha256("ar")]);
+    expect(
+      buildUserData({ email: null, phone: null, name: null, country: "Argentina" }).country,
+    ).toBeUndefined();
+  });
+});
+
+describe("parseWebSignals", () => {
+  const origins = ["https://asesoresprevencion.com.ar"];
+  const headers = (h: Record<string, string>) => new Headers(h);
+
+  it("acepta señales válidas y le saca la query a la página", () => {
+    const s = parseWebSignals(
+      {
+        fbp: signals.fbp,
+        fbc: signals.fbc,
+        sourceUrl: "https://asesoresprevencion.com.ar/planes?utm_campaign=x&fbclid=y#form",
+      },
+      headers({ "x-forwarded-for": "203.0.113.5, 10.0.0.1", "user-agent": "Mozilla/5.0" }),
+      origins,
+    );
+    expect(s).toEqual({ ...signals, sourceUrl: "https://asesoresprevencion.com.ar/planes" });
+  });
+
+  it("prefiere la IP real que informa Cloudflare", () => {
+    const s = parseWebSignals(
+      {},
+      headers({ "cf-connecting-ip": "2001:db8::1", "x-forwarded-for": "10.0.0.1" }),
+      origins,
+    );
+    expect(s.clientIp).toBe("2001:db8::1");
+  });
+
+  it("descarta lo que no cumple el formato en vez de rechazar el pedido", () => {
+    const s = parseWebSignals(
+      {
+        fbp: "<script>",
+        fbc: "fb.1.1700000000001.con espacios",
+        sourceUrl: "https://otro-sitio.com/",
+      },
+      headers({ "x-forwarded-for": "no-es-ip" }),
+      origins,
+    );
+    expect(s).toEqual({ fbp: null, fbc: null, clientIp: null, userAgent: null, sourceUrl: null });
+    expect(parseWebSignals(null, headers({}), origins).fbp).toBeNull();
+  });
+});
+
+describe("reconcileCapiForAccount — leads web", () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+  const webTarget = { datasetId: "pixel-web", accessToken: "token-web" };
+
+  /** 3 deals en la etapa: el del medio es un lead de la landing. */
+  function mixed(): Tables {
+    const tables = seed(3);
+    tables.leads[1].meta_lead_id = "web:3f0c8a52-6a53-4a0e-9d0e-0d6f3c1b2a11";
+    tables.lead_web_signals = [
+      {
+        lead_id: tables.leads[1].id,
+        fbp: signals.fbp,
+        fbc: signals.fbc,
+        client_ip: signals.clientIp,
+        user_agent: signals.userAgent,
+        source_url: signals.sourceUrl,
+      },
+    ];
+    return tables;
+  }
+
+  beforeEach(() => {
+    fetchMock = vi.fn(async () => new Response('{"events_received":1}', { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("el lead web va al píxel de la landing con su token; los demás no cambian", async () => {
+    const { admin } = fakeAdmin(mixed());
+
+    const totals = await reconcileCapiForAccount(admin, configFor(), "token", webTarget);
+
+    expect(totals).toMatchObject({ candidates: 3, sent: 3 });
+    const calls = fetchMock.mock.calls.map(([url, init]) => ({
+      url: String(url),
+      event: JSON.parse(init.body as string).data[0],
+    }));
+    const web = calls.filter((c) => c.url.includes("/pixel-web/"));
+    expect(web).toHaveLength(1);
+    expect(web[0].url).toContain("access_token=token-web");
+    expect(web[0].event.user_data).toEqual({ fbp: signals.fbp, fbc: signals.fbc });
+    expect(web[0].event.custom_data).toMatchObject({ event_source: "crm" });
+
+    const forms = calls.filter((c) => c.url.includes("/ds/"));
+    expect(forms).toHaveLength(2);
+    for (const c of forms) {
+      expect(c.url).toMatch(/access_token=token$/);
+      expect(c.event.custom_data).toBeUndefined();
+      expect(typeof c.event.user_data.lead_id).toBe("number");
+    }
+  });
+
+  it("sin píxel de la landing configurado, el lead web espera y no se reserva", async () => {
+    const tables = mixed();
+    const { admin } = fakeAdmin(tables);
+
+    const totals = await reconcileCapiForAccount(admin, configFor(), "token");
+
+    expect(totals).toMatchObject({ candidates: 2, sent: 2, skipped: 1 });
+    expect(fetchMock.mock.calls.every(([url]) => String(url).includes("/ds/"))).toBe(true);
+    expect(tables.lead_capi_events.some((e) => e.lead_id === tables.leads[1].id)).toBe(false);
+
+    // Cuando se configura, sale.
+    const later = await reconcileCapiForAccount(admin, configFor(), "token", webTarget);
+    expect(later).toMatchObject({ candidates: 1, sent: 1, skipped: 2 });
+  });
+
+  it("reconcileAllCapi resuelve el píxel una vez por cuenta y tolera que falle", async () => {
+    vi.stubEnv("META_CAPI_ACCESS_TOKEN", "token");
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    const tables = mixed();
+    tables.lead_capi_config = [configFor(), { ...configFor(), event_name: "perdido" }];
+    const { admin } = fakeAdmin(tables);
+    const resolve = vi.fn(async () => {
+      throw new Error("sin tabla");
+    });
+
+    const totals = await reconcileAllCapi(admin, resolve);
+
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(totals).toMatchObject({ sent: 4, skipped: 2, errors: 0 });
+    expect(errorLog).toHaveBeenCalledTimes(1);
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 });

@@ -60,6 +60,7 @@ npm run dev                         # http://localhost:3000
 - `GOOGLE_SERVICE_ACCOUNT_JSON` — JSON completo del service account (lectura de Google Sheets)
 - `META_LEADS_ACCESS_TOKEN` — token de SYSTEM USER para fuentes meta_api (leads directo de la Graph API, ¡NUNCA en DB!)
 - `META_CAPI_ACCESS_TOKEN` — token de Meta Conversions API (¡NUNCA en DB!)
+- `META_LANDING_CAPI_ACCESS_TOKEN` — token de Conversions API del píxel de la LANDING (¡NUNCA en DB!). Distinto del anterior: aquel es del conjunto de datos de los formularios
 - `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` — par Web Push para notificaciones PWA (`npx web-push generate-vapid-keys`); sin ellas el push es no-op
 - `VAPID_SUBJECT` — contacto del emisor push (`mailto:...`), opcional
 - `TREG_TOKEN` / `TREG_ORG` — token de equipo de treg.to y slug del equipo (prospección de empresas; ¡NUNCA en DB!)
@@ -333,6 +334,17 @@ cambiar un ID no requiere tocar código ni volver a publicar la web.
   `ENCRYPTION_KEY`, 15 min, `test-token.ts`). La landing saca el token de la URL antes de
   cargar nada, mide qué cargó y lo informa a `POST /api/external/landing/test-report`
   (`landing_config.last_test`). Detecta bloqueadores y IDs que no quedaron activos.
+- **Conversions API de la landing** (`src/lib/leads/web-capi.ts`, migración 061): al
+  ingresar un pedido, `POST /api/external/leads` guarda las señales de la visita en
+  `lead_web_signals` (cookies `_fbp`/`_fbc`, IP, navegador, página sin query; RLS sin
+  policies → solo service role) y manda `Lead` al píxel configurado en el panel, con
+  `event_id` = `requestId` (Meta lo une con el del navegador) y `action_source: website`.
+  Los cambios de etapa de un lead `web:` los manda el cron (`capi.ts`) **al píxel de la
+  landing y nunca al conjunto de datos de los formularios**, como evento del CRM
+  (`event_source: crm`) con las cookies guardadas. Sin `META_LANDING_CAPI_ACCESS_TOKEN` o
+  sin configuración guardada, los leads web esperan sin enviarse ni reservarse. Si el
+  aviso falla, el pedido igual queda guardado (no hay reintento del `Lead`: el navegador
+  ya lo mandó por el píxel).
 - **Eventos:** `Lead` (con `eventID` = `requestId`, listo para deduplicar con CAPI),
   `Contact` (un oyente para todo enlace `wa.me`) y `FormStep1`. Las respuestas del
   formulario nunca se envían; la coincidencia avanzada manda solo correo y celular.
@@ -498,6 +510,7 @@ control que se toque con el pulgar.
 058 — Correos de prospección (email_sequences, sequence_steps, outreach_enrollments, outreach_messages, email_suppressions, outreach_mailbox_state, notifications.company_id)
 059 — Estado de secuencia en companies (outreach_status/sequence_id/sent/next_at, mantenido por trigger sobre outreach_enrollments)
 060 — Medición de la landing (landing_config: IDs de píxel/Analytics/Ads/GTM + última prueba en vivo)
+061 — Señales de la visita de leads web (lead_web_signals: _fbp/_fbc, IP, navegador, página) para Conversions API
 ```
 
 ---

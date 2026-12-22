@@ -38,7 +38,13 @@ export async function POST() {
     ]);
     const checks = await runLandingChecks(stored.config, {
       origin,
-      metaToken: process.env.META_CAPI_ACCESS_TOKEN || process.env.META_LEADS_ACCESS_TOKEN || null,
+      // El token propio del píxel de la landing primero; los otros dos son de
+      // los formularios y pueden no tener acceso a este píxel.
+      metaToken:
+        process.env.META_LANDING_CAPI_ACCESS_TOKEN ||
+        process.env.META_CAPI_ACCESS_TOKEN ||
+        process.env.META_LEADS_ACCESS_TOKEN ||
+        null,
     });
 
     // La prueba en vivo solo tiene sentido si la landing lee ESTA cuenta y ya

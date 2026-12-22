@@ -19,6 +19,7 @@ import {
 } from "@/lib/leads/meta-api";
 import { ingestLead } from "@/lib/leads/ingest";
 import { reconcileAllCapi } from "@/lib/leads/capi";
+import { landingCapiTarget } from "@/lib/leads/web-capi";
 import { reclaimStaleLeads } from "@/lib/leads/reclaim";
 import { syncCampaignInsights } from "@/lib/leads/insights";
 import { notifyNewLeads, notifyReclaimedLeads } from "@/lib/push/lead-alerts";
@@ -267,7 +268,7 @@ export async function GET(request: Request) {
   // Feedback de conversión a Meta (idempotente).
   let capi = { candidates: 0, sent: 0, failed: 0, skipped: 0, errors: 0 };
   try {
-    capi = await reconcileAllCapi(admin);
+    capi = await reconcileAllCapi(admin, (accountId) => landingCapiTarget(admin, accountId));
   } catch (capiErr) {
     capi.errors = 1;
     console.error("[leads/sync] error en reconciliación CAPI:", capiErr);

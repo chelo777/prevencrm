@@ -1,7 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { ingest, sources } = vi.hoisted(() => ({ ingest: vi.fn(), sources: vi.fn() }));
-vi.mock("@/lib/automations/admin-client", () => ({ supabaseAdmin: () => ({}) }));
+const { ingest, sources, sendWeb } = vi.hoisted(() => ({
+  ingest: vi.fn(),
+  sources: vi.fn(),
+  sendWeb: vi.fn(),
+}));
+vi.mock("@/lib/automations/admin-client", () => ({
+  supabaseAdmin: () => ({
+    from: () => ({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { contact_id: "c1" } }) }) }),
+    }),
+  }),
+}));
+vi.mock("@/lib/leads/web-capi", async (orig) => ({
+  ...(await orig<typeof import("@/lib/leads/web-capi")>()),
+  sendWebLead: sendWeb,
+}));
 vi.mock("@/lib/leads/ingest", () => ({ ingestLead: ingest }));
 vi.mock("@/lib/push/lead-alerts", () => ({ notifyNewLeads: vi.fn() }));
 vi.mock("@/lib/leads/repository", () => ({
@@ -54,6 +68,40 @@ describe("POST /api/external/leads", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     ingest.mockRejectedValue(new Error("db"));
     expect((await post(valid)).status).toBe(500);
+  });
+  it("le avisa a Meta con el código del pedido y solo datos de contacto", async () => {
+    ingest.mockResolvedValue({ outcome: "processed", leadId: "lead-1" });
+    sendWeb.mockReset().mockResolvedValue("sent");
+    const res = await post({
+      ...valid,
+      fbp: "fb.1.1700000000000.123",
+      sourceUrl: `${ORIGIN}/?utm_campaign=x`,
+    });
+    expect(res.status).toBe(200);
+    const sent = sendWeb.mock.calls[0][1];
+    expect(sent).toMatchObject({
+      accountId: "a1",
+      leadId: "lead-1",
+      requestId: valid.requestId,
+      contact: {
+        email: valid.email,
+        name: valid.nombre,
+        externalId: "c1",
+        city: "Córdoba",
+        zip: "5000",
+      },
+      signals: { fbp: "fb.1.1700000000000.123", fbc: null, sourceUrl: `${ORIGIN}/` },
+    });
+    // Nada del formulario más allá de la ubicación.
+    expect(Object.keys(sent.contact).sort()).toEqual(
+      ["city", "email", "externalId", "name", "phone", "zip"],
+    );
+  });
+  it("si el aviso a Meta falla, el pedido igual queda guardado", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    ingest.mockResolvedValue({ outcome: "processed", leadId: "lead-1" });
+    sendWeb.mockReset().mockRejectedValue(new Error("meta caída"));
+    expect((await post(valid)).status).toBe(200);
   });
   it("limita los pedidos por IP", async () => {
     for (let i = 0; i < 10; i++) await post(valid, ORIGIN, "9.9.9.9");

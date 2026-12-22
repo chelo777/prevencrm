@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/automations/admin-client";
 import { ingestLead } from "@/lib/leads/ingest";
 import { parseLandingLead } from "@/lib/leads/landing";
+import { parseWebSignals, sendWebLead } from "@/lib/leads/web-capi";
 import {
   createLeadRepository,
   loadActiveMetaApiSources,
@@ -27,12 +28,13 @@ const MAX_BODY = 8_000;
  * LANDING_LEAD_SOURCE_ID: fuente meta_api cuya cuenta, embudo y reparto se
  * reusan. Sin esa variable la ruta queda apagada (503).
  */
+function allowedOrigins(): string[] {
+  return (process.env.LANDING_ALLOWED_ORIGINS ?? DEFAULT_ORIGINS).split(",").map((o) => o.trim());
+}
+
 function corsHeaders(request: Request): Record<string, string> | null {
   const origin = request.headers.get("origin");
-  const allowed = (process.env.LANDING_ALLOWED_ORIGINS ?? DEFAULT_ORIGINS)
-    .split(",")
-    .map((o) => o.trim());
-  if (!origin || !allowed.includes(origin)) return null;
+  if (!origin || !allowedOrigins().includes(origin)) return null;
   return {
     "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -82,6 +84,7 @@ export async function POST(request: Request) {
   const startedAt = new Date().toISOString();
   const admin = supabaseAdmin();
   let accountId: string;
+  let leadId: string | null = null;
   try {
     const source = (await loadActiveMetaApiSources(admin)).find((s) => s.id === sourceId);
     if (!source) {
@@ -89,15 +92,45 @@ export async function POST(request: Request) {
       return reply({ error: "not configured" }, 503);
     }
     accountId = source.accountId;
-    await ingestLead(
+    const result = await ingestLead(
       createLeadRepository(admin, metaSourceAsLeadSource(source)),
       parsed.lead,
       { autoAssign: source.autoAssign, assignmentStrategy: source.assignmentStrategy },
     );
+    leadId = result?.leadId ?? null;
   } catch (err) {
     // Sin datos personales en el log.
     console.error("[external/leads] no se pudo guardar:", err instanceof Error ? err.message : "error");
     return reply({ error: "could not save" }, 500);
+  }
+
+  // El pedido ya está guardado: si el aviso a Meta falla, el lead no se pierde
+  // (el navegador igual manda su "Lead" por el píxel).
+  if (leadId) {
+    try {
+      const { data: row } = await admin
+        .from("leads")
+        .select("contact_id")
+        .eq("id", leadId)
+        .maybeSingle();
+      await sendWebLead(admin, {
+        accountId,
+        leadId,
+        requestId: parsed.lead.metaLeadId.replace(/^web:/, ""),
+        contact: {
+          email: parsed.lead.email,
+          phone: parsed.lead.phoneE164,
+          name: parsed.lead.name,
+          externalId: (row?.contact_id as string | null) ?? null,
+          // Allowlist de ubicación, igual que capi.ts. Nada más del formulario.
+          city: parsed.lead.customFields["Ciudad"] ?? null,
+          zip: parsed.lead.customFields["Código Postal"] ?? null,
+        },
+        signals: parseWebSignals(body, request.headers, allowedOrigins()),
+      });
+    } catch (err) {
+      console.error("[external/leads] aviso a Meta falló:", err instanceof Error ? err.message : "error");
+    }
   }
 
   try {
