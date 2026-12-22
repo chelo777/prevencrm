@@ -39,6 +39,23 @@ export function createLeadRepository(
 
   /** Cache de custom_field ids por field_name (dentro de una corrida). */
   const fieldCache = new Map<string, string>();
+  let fieldsPrimed = false;
+
+  /** Trae de una vez los campos de la cuenta (son pocas decenas de filas). */
+  async function primeCustomFields(): Promise<void> {
+    if (fieldsPrimed) return;
+    const { data, error } = await admin
+      .from("custom_fields")
+      .select("id, field_name")
+      .eq("account_id", accountId);
+    if (error) throw error;
+    for (const f of data ?? []) {
+      const name = f.field_name as string;
+      // Igual que ensureCustomField: ante nombres repetidos, gana el primero.
+      if (!fieldCache.has(name)) fieldCache.set(name, f.id as string);
+    }
+    fieldsPrimed = true;
+  }
 
   async function ensureCustomField(fieldName: string): Promise<string> {
     const cached = fieldCache.get(fieldName);
@@ -188,19 +205,24 @@ export function createLeadRepository(
     },
 
     async setCustomValues(contactId, values) {
-      for (const [label, value] of Object.entries(values)) {
-        if (!value) continue;
-        const fieldId = await ensureCustomField(label);
-        const { error } = await admin.from("contact_custom_values").upsert(
-          {
-            contact_id: contactId,
-            custom_field_id: fieldId,
-            value,
-          },
-          { onConflict: "contact_id,custom_field_id" },
-        );
-        if (error) throw error;
+      const entries = Object.entries(values).filter(([, value]) => !!value);
+      if (entries.length === 0) return;
+      // Dos idas a la base en total, no dos por campo: un pedido de la landing
+      // trae ~10 campos y, de a uno, la persona esperaba 5-10 s la confirmación.
+      await primeCustomFields();
+      const rows: { contact_id: string; custom_field_id: string; value: string }[] = [];
+      for (const [label, value] of entries) {
+        // Solo consulta/crea si el campo todavía no existe en la cuenta.
+        rows.push({
+          contact_id: contactId,
+          custom_field_id: await ensureCustomField(label),
+          value,
+        });
       }
+      const { error } = await admin
+        .from("contact_custom_values")
+        .upsert(rows, { onConflict: "contact_id,custom_field_id" });
+      if (error) throw error;
     },
 
     async addNote(contactId, text) {

@@ -1,9 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { ingest, sources, sendWeb } = vi.hoisted(() => ({
+const { ingest, sources, sendWeb, background } = vi.hoisted(() => ({
   ingest: vi.fn(),
   sources: vi.fn(),
   sendWeb: vi.fn(),
+  background: [] as Promise<unknown>[],
+}));
+// after(): en producción corre tras responder; acá se junta para esperarlo.
+vi.mock("next/server", async (orig) => ({
+  ...(await orig<typeof import("next/server")>()),
+  after: (task: () => Promise<unknown>) => void background.push(task()),
 }));
 vi.mock("@/lib/automations/admin-client", () => ({
   supabaseAdmin: () => ({
@@ -78,6 +84,7 @@ describe("POST /api/external/leads", () => {
       sourceUrl: `${ORIGIN}/?utm_campaign=x`,
     });
     expect(res.status).toBe(200);
+    await Promise.all(background);
     const sent = sendWeb.mock.calls[0][1];
     expect(sent).toMatchObject({
       accountId: "a1",
