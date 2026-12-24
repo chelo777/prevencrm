@@ -42,7 +42,7 @@ export async function OutreachStatus({ accountId }: { accountId: string }) {
   }
 
   const lastRead = data?.state?.last_inbox_run_at
-    ? new Date(data.state.last_inbox_run_at).toLocaleTimeString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit" })
+    ? new Date(data.state.last_inbox_run_at).toLocaleTimeString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
     : null;
 
   return (

@@ -104,8 +104,9 @@ export function renderEmail(i: RenderInput): RenderedEmail {
   const subject = fillVars(i.subject, i.vars).replace(/[\r\n]+/g, " ").trim().slice(0, 200);
   const template = signed ? stripWrittenSignature(i.body) : i.body;
   const body = fillVars(template, i.vars).replace(/\r\n/g, "\n").trim();
-  // Quién escribe tiene que estar siempre: en la firma o, si no hay, en el pie.
-  const sender = signed || !i.vars.asesor.trim() ? "" : `Te escribe ${i.vars.asesor.trim()}, ${style.signature.role}.`;
+  // Nombre y cargo de quien escribe tienen que estar siempre: en la firma, en el texto o, si no, en el pie.
+  const named = signed || (/\{asesor\}/i.test(i.body) && /asesora? comercial/i.test(i.body));
+  const sender = named || !i.vars.asesor.trim() ? "" : `Te escribe ${i.vars.asesor.trim()}, ${style.signature.role}.`;
   const parts = [] as string[];
   if (i.testOriginalTo) parts.push(`[Modo prueba de PrevenCRM. En real iría a: ${i.testOriginalTo}]`, "");
   parts.push(body, "");

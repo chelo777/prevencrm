@@ -80,7 +80,7 @@ const HIDDEN_ACTIONS = new Set(["company_note", "company_email_sent"]);
 
 const TZ = "America/Argentina/Buenos_Aires";
 function fmtDate(iso: string) {
-  return new Date(iso).toLocaleString("es-AR", { timeZone: TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return new Date(iso).toLocaleString("es-AR", { timeZone: TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 }
 function toDateInput(iso: string | null) {
   return iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: TZ }) : "";

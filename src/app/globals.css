@@ -2,7 +2,8 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-@custom-variant dark (&:is(.dark *));
+/* El modo se elige con data-mode en <html>, no con la clase .dark. */
+@custom-variant dark (&:is(html[data-mode="dark"] *, .dark *));
 
 @theme inline {
   --color-background: var(--background);
@@ -88,6 +89,7 @@
 
 :root,
 html[data-mode="dark"] {
+  color-scheme: dark; /* casillas, fechas y barras nativas */
   --background: oklch(0.13 0.01 260);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.18 0.01 260);
@@ -117,6 +119,7 @@ html[data-mode="dark"] {
 }
 
 html[data-mode="light"] {
+  color-scheme: light;
   --background: oklch(0.99 0.002 260);
   --foreground: oklch(0.21 0.01 260);
   --card: oklch(1 0 0);

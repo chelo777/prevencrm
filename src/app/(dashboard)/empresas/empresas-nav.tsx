@@ -13,7 +13,7 @@ const TABS = [
 export function EmpresasNav() {
   const path = usePathname();
   return (
-    <nav aria-label="Secciones de Empresas" className="-mx-4 flex overflow-x-auto border-b border-border px-4 sm:mx-0 sm:px-0">
+    <nav aria-label="Secciones de Empresas" className="-mx-4 flex overflow-x-auto overflow-y-hidden border-b border-border px-4 sm:mx-0 sm:px-0">
       {TABS.map((t) => {
         const on = t.href === "/empresas" ? path === t.href : path.startsWith(t.href);
         return (
@@ -22,7 +22,7 @@ export function EmpresasNav() {
             href={t.href}
             aria-current={on ? "page" : undefined}
             className={cn(
-              "-mb-px inline-flex min-h-11 shrink-0 items-center border-b-2 px-3 text-sm font-medium",
+              "inline-flex min-h-11 shrink-0 items-center border-b-2 px-3 text-sm font-medium",
               on ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
             )}
           >

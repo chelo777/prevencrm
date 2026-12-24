@@ -213,7 +213,7 @@ export function SequenceEditor({
         </ul>
       </section>
 
-      <div className="sticky bottom-0 z-10 -mx-4 flex items-center justify-between gap-3 border-t border-border bg-background px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+      <div className="sticky -bottom-4 z-10 sm:-bottom-6 -mx-4 flex items-center justify-between gap-3 border-t border-border bg-background px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
         <p className="text-xs text-muted-foreground tabular-nums">
           {emails} {emails === 1 ? "correo" : "correos"} en {days} {days === 1 ? "día" : "días"}
           {dirty ? " · sin guardar" : ""}
