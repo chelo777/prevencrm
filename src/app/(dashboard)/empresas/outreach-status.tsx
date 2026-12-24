@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { Mail } from "lucide-react";
 import { supabaseAdmin } from "@/lib/automations/admin-client";
 import { outreachConfig } from "@/lib/outreach/config";
@@ -43,7 +42,7 @@ export async function OutreachStatus({ accountId }: { accountId: string }) {
   }
 
   const lastRead = data?.state?.last_inbox_run_at
-    ? new Date(data.state.last_inbox_run_at).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" })
+    ? new Date(data.state.last_inbox_run_at).toLocaleTimeString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit" })
     : null;
 
   return (
@@ -59,9 +58,6 @@ export async function OutreachStatus({ accountId }: { accountId: string }) {
             <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs text-emerald-700 dark:text-emerald-300">Envío real</span>
           )}
         </p>
-        <Link href="/empresas/secuencias" className="inline-flex min-h-11 items-center text-sm text-primary underline sm:min-h-0">
-          Secuencias
-        </Link>
       </div>
       {!data ? (
         <p className="text-xs text-muted-foreground">Falta aplicar la migración 058 en la base.</p>

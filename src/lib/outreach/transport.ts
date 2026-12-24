@@ -19,6 +19,8 @@ export interface OutgoingMail {
   to: string;
   subject: string;
   text: string;
+  /** Versión con formato; el texto plano viaja siempre. */
+  html?: string | null;
   messageId: string; // sin <>
   inReplyTo?: string | null;
   references?: string[];
@@ -46,6 +48,7 @@ export async function sendOne(t: Transporter, cfg: OutreachConfig, m: OutgoingMa
       replyTo,
       subject: m.subject,
       text: m.text,
+      html: m.html ?? undefined,
       messageId: `<${m.messageId}>`,
       inReplyTo: m.inReplyTo ? `<${m.inReplyTo}>` : undefined,
       references: m.references?.length ? m.references.map((r) => `<${r}>`) : undefined,

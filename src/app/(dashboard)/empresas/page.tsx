@@ -1,10 +1,13 @@
-import { Building2, Download } from "lucide-react";
+import Link from "next/link";
+import { Download } from "lucide-react";
 import { getCurrentAccount } from "@/lib/auth/account";
 import { hasMinRole } from "@/lib/auth/roles";
 import {
   applyCompanyFilter,
+  COMPANY_SORTS,
   hasActiveCompanyFilters,
   parseCompanyFilter,
+  parseCompanySort,
   scopeCompanyFilterToRole,
 } from "@/lib/prospecting/company-filter";
 import { dailyCapUsd, microToUsd, startOfArgentinaDayIso } from "@/lib/prospecting/budget";
@@ -15,9 +18,8 @@ import { SearchDialog } from "./search-dialog";
 import { SearchSummary } from "./search-summary";
 import { loadSearchSummary } from "@/lib/prospecting/search-summary";
 import { BulkEnrollDialog } from "./bulk-enroll-dialog";
-import { OutreachStatus } from "./outreach-status";
-import { OutreachFunnelView } from "./outreach-funnel";
-import { loadOutreachFunnel } from "@/lib/outreach/funnel";
+import { OutreachAlert } from "./outreach-alert";
+import { btnCls } from "./ui";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +30,7 @@ export const dynamic = "force-dynamic";
 
 const PER_PAGE = 25;
 const LIST_COLUMNS =
-  "id, name, category, city, phone_e164, best_email, best_email_status, employees_est, reviews, priority, stage, assigned_agent_id, next_followup_at, enrich_status, outreach_status, outreach_sequence_id, outreach_sent, outreach_next_at";
+  "id, name, category, city, phone_e164, best_email, best_email_status, employees_est, priority, stage, assigned_agent_id, next_followup_at, enrich_status, outreach_status, outreach_sequence_id, outreach_sent, outreach_next_at";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -48,9 +50,11 @@ export default async function EmpresasPage({ searchParams }: { searchParams: Sea
 
   let listBase = supabase.from("companies").select(LIST_COLUMNS, { count: "exact" }).eq("account_id", accountId);
   listBase = applyCompanyFilter(listBase, filter);
+  const sort = COMPANY_SORTS[parseCompanySort(params.orden)];
   const listQ = listBase
-    .order("priority", { ascending: false })
+    .order(sort.column, { ascending: sort.ascending, nullsFirst: false })
     .order("created_at", { ascending: false })
+    .order("id")
     .range(from, from + PER_PAGE - 1);
 
   let eligibleBase = supabase
@@ -63,12 +67,12 @@ export default async function EmpresasPage({ searchParams }: { searchParams: Sea
   // Fuera del Promise.all de abajo: sumarla ahí hace que TS se rinda con la inferencia.
   const eligibleCountP: Promise<number> = Promise.resolve(eligibleQ).then((r) => r.count ?? 0, () => 0);
 
-  const [summary, listRes, totalRes, validRes, contactedRes, dueRes, pendingRes, spentRes, profilesRes, meRes] = await Promise.all([
+  const [summary, listRes, totalRes, readyRes, repliedRes, dueRes, pendingRes, spentRes, profilesRes, meRes] = await Promise.all([
     loadSearchSummary(supabase, accountId, { isAdmin, userId }),
     listQ,
     scoped(),
-    scoped().eq("best_email_status", "valid"),
-    scoped().neq("stage", "nuevo"),
+    scoped().eq("best_email_status", "valid").eq("stage", "nuevo").is("outreach_status", null),
+    scoped().eq("stage", "respondio"),
     scoped().not("next_followup_at", "is", null).lte("next_followup_at", endOfArgentinaDayIso()).not("stage", "in", "(cliente,descartado)"),
     scoped().in("enrich_status", ["pending", "running"]),
     isAdmin
@@ -96,10 +100,11 @@ export default async function EmpresasPage({ searchParams }: { searchParams: Sea
   }
 
   const eligibleCount = await eligibleCountP;
-  const [funnel, seqRes] = await Promise.all([
-    loadOutreachFunnel(supabase, accountId, { isAdmin, userId }),
-    supabase.from("email_sequences").select("id, name, sequence_steps(count)").eq("account_id", accountId),
-  ]);
+  const seqRes = await supabase
+    .from("email_sequences")
+    .select("id, name, sequence_steps(count)")
+    .eq("account_id", accountId)
+    .eq("sequence_steps.kind", "email");
   const sequences: Record<string, { name: string; steps: number }> = {};
   for (const s of (seqRes.data ?? []) as { id: string; name: string; sequence_steps: { count: number }[] }[]) {
     sequences[s.id] = { name: s.name, steps: s.sequence_steps?.[0]?.count ?? 0 };
@@ -123,7 +128,7 @@ export default async function EmpresasPage({ searchParams }: { searchParams: Sea
   function pageHref(n: number): string {
     const sp = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) {
-      if (typeof v === "string" && k !== "pagina") sp.set(k, v);
+      if (typeof v === "string" && k !== "pagina" && k !== "empresa") sp.set(k, v);
     }
     if (n > 1) sp.set("pagina", String(n));
     const qs = sp.toString();
@@ -132,33 +137,27 @@ export default async function EmpresasPage({ searchParams }: { searchParams: Sea
 
   const exportHref = (() => {
     const sp = new URLSearchParams();
-    for (const [k, v] of Object.entries(params)) if (typeof v === "string" && k !== "pagina") sp.set(k, v);
+    for (const [k, v] of Object.entries(params)) if (typeof v === "string" && k !== "pagina" && k !== "empresa") sp.set(k, v);
     const qs = sp.toString();
     return qs ? `/api/prospecting/export?${qs}` : "/api/prospecting/export";
   })();
 
+  // Cada número es una lista de trabajo: al tocarlo se filtra.
   const kpis = [
-    { label: "Empresas", value: totalRes.count ?? 0 },
-    { label: "Con correo verificado", value: validRes.count ?? 0 },
-    { label: "Trabajadas", value: contactedRes.count ?? 0 },
-    { label: "Para seguir hoy", value: dueRes.count ?? 0 },
+    { label: "Para seguir hoy", value: dueRes.count ?? 0, href: "/empresas?seguir=hoy&orden=seguimiento" },
+    { label: "Listas para escribir", value: readyRes.count ?? 0, href: "/empresas?etapa=nuevo&correo=1&secuencia=ninguna" },
+    { label: "Respondieron", value: repliedRes.count ?? 0, href: "/empresas?etapa=respondio" },
+    { label: "Todas", value: totalRes.count ?? 0, href: "/empresas" },
   ];
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-16 xl:max-w-7xl">
+    <div className="flex flex-col gap-4 pb-24">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-foreground">Empresas</h1>
-          <p className="text-sm text-muted-foreground">Prospección de empresas para planes corporativos.</p>
-        </div>
+        <h1 className="text-xl font-semibold text-foreground">Empresas</h1>
         <div className="flex flex-wrap items-center gap-2">
           {isAdmin && (
-            <a
-              href={exportHref}
-              className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-medium text-foreground hover:bg-muted sm:min-h-9"
-            >
-              <Download className="size-4" />
-              CSV
+            <a href={exportHref} className={btnCls}>
+              <Download className="size-4" /> CSV
             </a>
           )}
           <BulkEnrollDialog eligible={eligibleCount} />
@@ -166,61 +165,50 @@ export default async function EmpresasPage({ searchParams }: { searchParams: Sea
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {isAdmin && <OutreachAlert />}
+
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         {kpis.map((k) => (
-          <div key={k.label} className="rounded-xl border border-border bg-card p-3">
+          <Link key={k.label} href={k.href} className="rounded-xl border border-border bg-card p-3 hover:border-primary/50 hover:bg-muted/40">
             <p className="text-xs text-muted-foreground">{k.label}</p>
-            <p className="text-2xl font-semibold tabular-nums text-foreground">{k.value}</p>
-          </div>
+            <p className="text-2xl font-semibold text-foreground tabular-nums">{k.value}</p>
+          </Link>
         ))}
       </div>
+
+      <CompanyFilters asesores={isAdmin ? asesores : []} sequences={Object.entries(sequences).map(([id, s]) => ({ id, name: s.name }))} />
+
+      <CompanyList
+        rows={rows}
+        sellerName={sellerName}
+        isAdmin={isAdmin}
+        asesores={asesores}
+        names={names}
+        sequences={sequences}
+        emptyText={
+          hasActiveCompanyFilters(filter) && (totalRes.count ?? 0) > 0
+            ? "Ninguna empresa coincide con los filtros."
+            : "Todavía no hay empresas. Usá “Buscar empresas” para traer las primeras."
+        }
+      />
+
+      {total > 0 && (
+        <nav aria-label="Páginas" className="flex items-center justify-between gap-2 text-sm">
+          {pageNum > 1 ? <Link href={pageHref(pageNum - 1)} className={btnCls}>Anterior</Link> : <span />}
+          <span className="text-center text-xs text-muted-foreground tabular-nums sm:text-sm">
+            {from + 1}–{from + rows.length} de {total}
+          </span>
+          {pageNum < pages ? <Link href={pageHref(pageNum + 1)} className={btnCls}>Siguiente</Link> : <span />}
+        </nav>
+      )}
+
+      {summary && <SearchSummary recent={summary.recent} rubros={summary.rubros} showCost={isAdmin} />}
 
       {(isAdmin || (pendingRes.count ?? 0) > 0) && (
         <p className="text-xs text-muted-foreground">
           {(pendingRes.count ?? 0) > 0 && `${pendingRes.count} empresas esperando que se completen sus datos y correos. `}
-          {isAdmin && `Gasto de hoy en treg: US$ ${spentUsd.toFixed(3)} de US$ ${cap.toFixed(2)}.`}
+          {isAdmin && `Gasto de hoy en búsquedas: US$ ${spentUsd.toFixed(3)} de US$ ${cap.toFixed(2)}.`}
         </p>
-      )}
-
-      {isAdmin && <OutreachStatus accountId={accountId} />}
-
-      {funnel && <OutreachFunnelView funnel={funnel} />}
-
-      {summary && <SearchSummary recent={summary.recent} rubros={summary.rubros} showCost={isAdmin} />}
-
-      <CompanyFilters asesores={isAdmin ? asesores : []} sequences={Object.entries(sequences).map(([id, s]) => ({ id, name: s.name }))} />
-
-      {rows.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border p-10 text-center">
-          <Building2 className="size-8 text-muted-foreground" />
-          <p className="text-sm text-muted-foreground">
-            {hasActiveCompanyFilters(filter) && (totalRes.count ?? 0) > 0
-              ? "Ninguna empresa coincide con los filtros."
-              : "Todavía no hay empresas. Usá “Buscar empresas” para traer las primeras."}
-          </p>
-        </div>
-      ) : (
-        <CompanyList
-          rows={rows}
-          sellerName={sellerName}
-          isAdmin={isAdmin}
-          asesores={asesores}
-          names={names}
-          initialOpenId={typeof params.empresa === "string" ? params.empresa : null}
-          sequences={sequences}
-        />
-      )}
-
-      {pages > 1 && (
-        <nav className="flex items-center justify-between text-sm">
-          {pageNum > 1 ? (
-            <a href={pageHref(pageNum - 1)} className="min-h-11 px-2 py-2 text-primary underline sm:min-h-0">← Anterior</a>
-          ) : <span />}
-          <span className="text-muted-foreground">Página {pageNum} de {pages} · {total} empresas</span>
-          {pageNum < pages ? (
-            <a href={pageHref(pageNum + 1)} className="min-h-11 px-2 py-2 text-primary underline sm:min-h-0">Siguiente →</a>
-          ) : <span />}
-        </nav>
       )}
     </div>
   );

@@ -142,3 +142,17 @@ export function applyCompanyFilter<
   if (f.sequenceId) q = q.eq("outreach_sequence_id", f.sequenceId);
   return q;
 }
+
+/** Orden de la lista (?orden=). Lista cerrada: la columna nunca sale de la URL. */
+export const COMPANY_SORTS = {
+  prioridad: { label: "Mayor prioridad", column: "priority", ascending: false },
+  seguimiento: { label: "Seguimiento más próximo", column: "next_followup_at", ascending: true },
+  empleados: { label: "Más empleados", column: "employees_est", ascending: false },
+  recientes: { label: "Más recientes", column: "created_at", ascending: false },
+  nombre: { label: "Nombre (A-Z)", column: "name", ascending: true },
+} as const;
+export type CompanySort = keyof typeof COMPANY_SORTS;
+
+export function parseCompanySort(v: unknown): CompanySort {
+  return typeof v === "string" && Object.prototype.hasOwnProperty.call(COMPANY_SORTS, v) ? (v as CompanySort) : "prioridad";
+}

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, Send } from "lucide-react";
 import { toast } from "sonner";
+import { btnCls } from "./ui";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const LABELS: Record<string, string> = {
@@ -17,9 +18,33 @@ const LABELS: Record<string, string> = {
 // Inscribir en una secuencia todas las empresas del filtro actual que
 // tengan correo verificado (tope 300 por vez, las de mayor prioridad).
 export function BulkEnrollDialog({ eligible }: { eligible: number }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} disabled={eligible === 0} className={btnCls} title={eligible === 0 ? "No hay empresas con correo verificado en este filtro" : undefined}>
+        <Send className="size-4" /> Enviar secuencia
+      </button>
+      <EnrollDialog open={open} onOpenChange={setOpen} eligible={eligible} />
+    </>
+  );
+}
+
+/** Con `companyIds` inscribe esas; sin él, todas las del filtro de la URL. */
+export function EnrollDialog({
+  open,
+  onOpenChange: setOpen,
+  eligible,
+  companyIds,
+  onDone,
+}: {
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  eligible: number;
+  companyIds?: string[];
+  onDone?: () => void;
+}) {
   const router = useRouter();
   const params = useSearchParams();
-  const [open, setOpen] = useState(false);
   const [seqs, setSeqs] = useState<{ id: string; name: string; active: boolean }[] | null>(null);
   const [seqId, setSeqId] = useState("");
   const [busy, setBusy] = useState(false);
@@ -46,7 +71,7 @@ export function BulkEnrollDialog({ eligible }: { eligible: number }) {
       const res = await fetch("/api/outreach/enroll", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sequenceId: seqId, filter }),
+        body: JSON.stringify(companyIds ? { sequenceId: seqId, companyIds } : { sequenceId: seqId, filter }),
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -58,6 +83,7 @@ export function BulkEnrollDialog({ eligible }: { eligible: number }) {
         .join(", ");
       toast.success(`${d.enrolled} empresas inscriptas${skipped ? ` · se saltearon: ${skipped}` : ""}`);
       setOpen(false);
+      onDone?.();
       router.refresh();
     } finally {
       setBusy(false);
@@ -65,18 +91,16 @@ export function BulkEnrollDialog({ eligible }: { eligible: number }) {
   }
 
   return (
-    <>
-      <button type="button" onClick={() => setOpen(true)} disabled={eligible === 0} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-medium text-foreground hover:bg-muted sm:min-h-9 disabled:opacity-50" title={eligible === 0 ? "No hay empresas con correo verificado en este filtro" : undefined}>
-        <Send className="size-4" /> Enviar secuencia
-      </button>
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent>
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Inscribir empresas en una secuencia</DialogTitle>
           <DialogDescription>
-            Se inscriben las empresas del filtro actual que tengan correo verificado ({eligible}
-            {eligible > 300 ? ", hasta 300 por vez, las de mayor prioridad" : ""}). Se saltean las que ya están en una
-            secuencia, ya fueron contactadas o pidieron la baja. Los correos salen de a poco, en horario hábil.
+            {companyIds
+              ? `Se inscriben las ${eligible} empresas seleccionadas que tengan correo verificado. `
+              : `Se inscriben las empresas del filtro actual que tengan correo verificado (${eligible}${eligible > 300 ? ", hasta 300 por vez, las de mayor prioridad" : ""}). `}
+            Se saltean las que ya están en una secuencia, ya fueron contactadas o pidieron la baja. Los correos salen de a
+            poco, en horario hábil.
           </DialogDescription>
         </DialogHeader>
         {seqs === null ? (
@@ -102,6 +126,5 @@ export function BulkEnrollDialog({ eligible }: { eligible: number }) {
         )}
       </DialogContent>
     </Dialog>
-    </>
   );
 }

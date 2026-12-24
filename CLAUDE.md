@@ -304,8 +304,18 @@ una empresa recién pasa a contacto + deal (embudo "Corporativo", creado solo po
   Un GET nunca da de baja (los antivirus abren enlaces).
 - **Inscripción** (`/api/outreach/enroll`): masiva por el filtro de `/empresas` (solo correo verificado, tope 300) o
   individual desde la ficha (correo elegido). No reinscribe una empresa a la que ya se le escribió.
-- **Secuencias**: `/empresas/secuencias` (admin), plantillas base por rubro en `templates.ts`, "Enviarme una prueba"
-  siempre a `OUTREACH_TEST_RECIPIENT`.
+- **Secuencias** (064): `/empresas/secuencias` y editor en `/empresas/secuencias/[id]`. Pasos `email`, `task` (aviso al
+  asesor) y `set_stage`, con espera y condición opcional (si no se cumple, se saltea y sigue). El modelo y la validación
+  están en `sequence-model.ts` y los usan editor, ruta y cron. Se guarda con la RPC `save_email_sequence` (transacción,
+  solo service role). "Enviarme una prueba" va siempre a `OUTREACH_TEST_RECIPIENT`.
+- **Orden del cron**: respuestas → inscripción automática (`auto-enroll.ts`) → tareas (`action-cycle.ts`) → un correo
+  (`send-cycle.ts`). `emails_sent` cuenta correos; `next_step` cuenta pasos: no son lo mismo.
+- **Inicio automático** (`trigger_type='auto'`): suma empresas en etapa Nuevo, con correo verificado y sin secuencia
+  previa, hasta `daily_enroll_cap` por día AR. **En modo prueba no corre**: gastaría la lista real sin escribirle a nadie.
+- **Diseño del correo** (063, `/empresas/correo`): `outreach_email_settings.config`, leído con `parseEmailStyle`. La vista
+  previa usa el mismo `renderEmail` que el envío. El texto plano viaja siempre. Quién escribe figura siempre (firma o
+  pie) y el enlace de baja nunca baja de 11 px. Con firma configurada, `stripWrittenSignature` saca la escrita a mano.
+- **Ficha** (`company-detail-dialog.tsx`): modal centrado, pantalla completa en celular. `?empresa=<id>` la abre.
 - Sin pixel de apertura a propósito: perjudica la entrega y es poco confiable (Apple/Gmail precargan imágenes).
 
 ---
@@ -513,6 +523,8 @@ control que se toque con el pulgar.
 060 — Medición de la landing (landing_config: IDs de píxel/Analytics/Ads/GTM + última prueba en vivo)
 061 — Señales de la visita de leads web (lead_web_signals: _fbp/_fbc, IP, navegador, página) para Conversions API
 062 — Guardia de privilegios: el navegador no cambia rol/cuenta/permisos en profiles ni el dueño en accounts (triggers); funciones internas DEFINER sin acceso anon
+063 — Diseño de los correos de prospección (outreach_email_settings, outreach_messages.format)
+064 — Secuencias personalizadas (pasos tarea/etapa, condiciones, inicio automático, save_email_sequence, notificación company_task)
 ```
 
 ---

@@ -18,6 +18,7 @@ describe("variables", () => {
   it("las plantillas base no dejan variables sin resolver", () => {
     for (const t of SEQUENCE_TEMPLATES)
       for (const s of t.steps) {
+        if (!s.subject || !s.body) continue; // tarea: no es un correo
         const r = renderEmail({ subject: s.subject, body: s.body, vars, unsubscribeUrl: "https://x/baja/t" });
         expect(r.text).not.toMatch(/\{[a-z]+\}/);
         expect(r.subject).not.toMatch(/\{[a-z]+\}/);

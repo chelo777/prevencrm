@@ -1,10 +1,12 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import {
   Zap,
+  Building2,
   Plus,
   MoreVertical,
   Copy,
@@ -175,6 +177,24 @@ export default function AutomationsPage() {
           Create Automation
         </GatedButton>
       </div>
+
+      {/* Un solo lugar para todo lo automático: cada canal tiene su motor. */}
+      <section className="grid gap-3 sm:grid-cols-2">
+        <div aria-current="page" className="flex items-start gap-3 rounded-xl border border-primary bg-primary/5 p-4">
+          <MessageCircle className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+          <div>
+            <p className="text-sm font-semibold text-foreground">WhatsApp</p>
+            <p className="text-xs text-muted-foreground">Respuestas y seguimientos de los chats. Es esta pantalla.</p>
+          </div>
+        </div>
+        <Link href="/empresas/secuencias" className="flex items-start gap-3 rounded-xl border border-border bg-card p-4 hover:border-primary/50 hover:bg-muted/40">
+          <Building2 className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+          <div>
+            <p className="text-sm font-semibold text-foreground">Empresas</p>
+            <p className="text-xs text-muted-foreground">Secuencias de correos, tareas y etapas para prospección.</p>
+          </div>
+        </Link>
+      </section>
 
       {showTemplates && (
         <section>

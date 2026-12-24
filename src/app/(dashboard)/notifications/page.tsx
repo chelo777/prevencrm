@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import type { Notification } from "@/types";
-import { Bell, CheckCheck, Loader2, MailOpen, Target, UserMinus, UserPlus } from "lucide-react";
+import { Bell, CheckCheck, ListTodo, Loader2, MailOpen, Target, UserMinus, UserPlus } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { es } from "date-fns/locale";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,8 @@ const TYPE_ICON: Record<Notification["type"], typeof Bell> = {
   lead_reclaimed: UserMinus,
   // Una empresa contestó un correo de prospección (migración 058).
   company_replied: MailOpen,
+  // Una secuencia de empresas le pide algo al asesor (migración 064).
+  company_task: ListTodo,
 };
 
 export default function NotificationsPage() {

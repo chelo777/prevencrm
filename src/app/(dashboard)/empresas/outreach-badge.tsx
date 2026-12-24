@@ -2,6 +2,7 @@ import type { CompanyRow } from "./company-list";
 
 export interface SequenceInfo {
   name: string;
+  /** Correos de la secuencia (sin contar tareas). */
   steps: number;
 }
 
@@ -17,7 +18,7 @@ const STATUS: Record<string, { label: string; cls: string }> = {
 };
 
 function shortDate(iso: string): string {
-  return new Date(iso).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return new Date(iso).toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
 // Estado de la secuencia de correos de una empresa: nombre, correo N de M y

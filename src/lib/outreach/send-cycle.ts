@@ -6,8 +6,10 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { startOfArgentinaDayIso } from "@/lib/prospecting/budget";
 import type { OutreachConfig } from "./config";
+import { loadEmailStyle } from "./email-style-store";
 import { buildHeaders, newMessageId, renderEmail } from "./render";
 import { addDays, inSendWindow, nextGap, rampLimit } from "./schedule";
+import { nextStepAfter, STEP_COLUMNS, stepConditionMet, type ConditionCompany, type SequenceStep } from "./sequence-model";
 import { SendError, sendOne, smtpTransport } from "./transport";
 import { unsubscribeSecret, unsubscribeToken } from "./unsubscribe";
 
@@ -105,6 +107,113 @@ export async function logOutreachActivity(
     );
 }
 
+export interface ClaimedEnrollment {
+  id: string;
+  account_id: string;
+  company_id: string;
+  sequence_id: string;
+  email: string;
+  next_step: number;
+  emails_sent: number;
+  enrolled_by: string;
+}
+
+/** Reclamo atómico: solo una corrida se queda con la inscripción. */
+export async function claimEnrollment(admin: SupabaseClient, id: string, now: Date): Promise<ClaimedEnrollment | null> {
+  const { data } = await admin
+    .from("outreach_enrollments")
+    .update({ status: "sending", updated_at: now.toISOString() })
+    .eq("id", id)
+    .eq("status", "active")
+    .select("id, account_id, company_id, sequence_id, email, next_step, emails_sent, enrolled_by")
+    .maybeSingle();
+  return (data as ClaimedEnrollment | null) ?? null;
+}
+
+export async function releaseEnrollment(admin: SupabaseClient, id: string, patch: Record<string, unknown> = {}) {
+  await admin
+    .from("outreach_enrollments")
+    .update({ status: "active", updated_at: new Date().toISOString(), ...patch })
+    .eq("id", id)
+    .eq("status", "sending");
+}
+
+export interface CycleCompany extends ConditionCompany {
+  name: string;
+  category: string | null;
+  city: string | null;
+  stage: string;
+  deal_id: string | null;
+  assigned_agent_id: string | null;
+}
+export const CYCLE_COMPANY_COLUMNS =
+  "id, name, category, city, stage, deal_id, assigned_agent_id, phone_e164, whatsapp_public, employees_est";
+
+/** Motivo para cortar la secuencia antes de ejecutar un paso (null = sigue). */
+export function exitReason(
+  company: { stage: string } | null,
+  suppressed: boolean,
+  verifyStatus: string | null,
+): { status: string; reason: string; outcome: string } | null {
+  if (!company) return { status: "stopped", reason: "empresa_borrada", outcome: "empresa_borrada" };
+  if (suppressed) return { status: "unsubscribed", reason: "en_lista_de_bajas", outcome: "baja" };
+  if (verifyStatus === "invalid") return { status: "bounced", reason: "correo_invalido", outcome: "correo_invalido" };
+  if (["respondio", "reunion", "cliente", "descartado"].includes(company.stage)) {
+    return { status: "stopped", reason: `etapa_${company.stage}`, outcome: "etapa" };
+  }
+  return null;
+}
+
+/** Pasa al próximo paso (o termina). `extra` lleva lo propio del paso hecho. */
+export async function advanceEnrollment(
+  admin: SupabaseClient,
+  enrollmentId: string,
+  steps: SequenceStep[],
+  done: SequenceStep,
+  now: Date,
+  extra: Record<string, unknown> = {},
+) {
+  const next = nextStepAfter(steps, done.position);
+  await admin
+    .from("outreach_enrollments")
+    .update({
+      status: next ? "active" : "finished",
+      stop_reason: next ? null : "secuencia_completa",
+      next_step: done.position + 1,
+      next_send_at: next ? addDays(now, next.wait_days).toISOString() : null,
+      updated_at: now.toISOString(),
+      ...extra,
+    })
+    .eq("id", enrollmentId)
+    .eq("status", "sending");
+}
+
+/**
+ * Próximas inscripciones a las que les toca un correo: primero los
+ * recordatorios (una conversación empezada no espera a las nuevas).
+ */
+async function dueEmailEnrollments(admin: SupabaseClient, now: Date): Promise<string[]> {
+  const base = () =>
+    admin
+      .from("outreach_enrollments")
+      .select("id, sequence_id, next_step")
+      .eq("status", "active")
+      .lte("next_send_at", now.toISOString())
+      .order("next_send_at", { ascending: true })
+      .limit(20);
+  const [followups, fresh, actions] = await Promise.all([
+    base().gt("emails_sent", 0),
+    base().eq("emails_sent", 0),
+    admin.from("sequence_steps").select("sequence_id, position").neq("kind", "email"),
+  ]);
+  for (const r of [followups, fresh, actions]) if (r.error) throw r.error;
+  // Las tareas y cambios de etapa los ejecuta action-cycle.ts.
+  const notEmail = new Set((actions.data ?? []).map((a) => `${a.sequence_id}:${a.position}`));
+  return [...(followups.data ?? []), ...(fresh.data ?? [])]
+    .filter((d) => !notEmail.has(`${d.sequence_id}:${d.next_step}`))
+    .map((d) => d.id as string);
+}
+
 export async function runSendCycle(admin: SupabaseClient, cfg: OutreachConfig, now = new Date()): Promise<SendOutcome> {
   if (cfg.testMode && !cfg.testRecipient) return { sent: false, reason: "test_mode_sin_destinatario" };
   const secret = unsubscribeSecret();
@@ -122,52 +231,20 @@ export async function runSendCycle(admin: SupabaseClient, cfg: OutreachConfig, n
 
   await releaseStaleSending(admin, now);
 
-  // Reclamo atómico de UNA inscripción vencida.
-  const { data: due, error: dueErr } = await admin
-    .from("outreach_enrollments")
-    .select("id")
-    .eq("status", "active")
-    .lte("next_send_at", now.toISOString())
-    .order("next_send_at", { ascending: true })
-    .limit(5);
-  if (dueErr) throw dueErr;
-  let claimed: Record<string, unknown> | null = null;
-  for (const d of due ?? []) {
-    const { data } = await admin
-      .from("outreach_enrollments")
-      .update({ status: "sending", updated_at: now.toISOString() })
-      .eq("id", d.id)
-      .eq("status", "active")
-      .select("id, account_id, company_id, sequence_id, email, next_step, enrolled_by")
-      .maybeSingle();
-    if (data) {
-      claimed = data;
-      break;
-    }
+  let enr: ClaimedEnrollment | null = null;
+  for (const id of await dueEmailEnrollments(admin, now)) {
+    enr = await claimEnrollment(admin, id, now);
+    if (enr) break;
   }
-  if (!claimed) return { sent: false, reason: "nada_para_enviar" };
-
-  const enr = claimed as {
-    id: string;
-    account_id: string;
-    company_id: string;
-    sequence_id: string;
-    email: string;
-    next_step: number;
-    enrolled_by: string;
-  };
-  const release = (patch: Record<string, unknown> = {}) =>
-    admin
-      .from("outreach_enrollments")
-      .update({ status: "active", updated_at: new Date().toISOString(), ...patch })
-      .eq("id", enr.id)
-      .eq("status", "sending");
+  if (!enr) return { sent: false, reason: "nada_para_enviar" };
+  const enrollmentId = enr.id;
+  const release = (patch: Record<string, unknown> = {}) => releaseEnrollment(admin, enrollmentId, patch);
 
   const email = enr.email.toLowerCase();
-  const [companyRes, seqRes, stepsRes, supRes, emailRowRes, prevRes] = await Promise.all([
-    admin.from("companies").select("id, name, category, city, stage, deal_id").eq("id", enr.company_id).maybeSingle(),
+  const [companyRes, seqRes, stepsRes, supRes, emailRowRes, prevRes, style] = await Promise.all([
+    admin.from("companies").select(CYCLE_COMPANY_COLUMNS).eq("id", enr.company_id).maybeSingle(),
     admin.from("email_sequences").select("id, active").eq("id", enr.sequence_id).maybeSingle(),
-    admin.from("sequence_steps").select("position, wait_days, subject, body").eq("sequence_id", enr.sequence_id).order("position"),
+    admin.from("sequence_steps").select(STEP_COLUMNS).eq("sequence_id", enr.sequence_id).order("position"),
     admin.from("email_suppressions").select("email").eq("account_id", enr.account_id).eq("email", email).maybeSingle(),
     admin.from("company_emails").select("verify_status").eq("company_id", enr.company_id).ilike("email", email).limit(1).maybeSingle(),
     admin
@@ -175,35 +252,40 @@ export async function runSendCycle(admin: SupabaseClient, cfg: OutreachConfig, n
       .select("message_id, step_position")
       .eq("enrollment_id", enr.id)
       .order("step_position", { ascending: true }),
+    loadEmailStyle(admin, enr.account_id),
   ]);
+  // Una lectura fallida no es "la empresa no existe" ni "no quedan pasos":
+  // se suelta y se reintenta, en vez de cortar la secuencia para siempre.
+  const readError = companyRes.error ?? seqRes.error ?? stepsRes.error ?? supRes.error ?? emailRowRes.error;
+  if (readError) {
+    await release();
+    throw readError;
+  }
 
-  const company = companyRes.data as { name: string; category: string | null; city: string | null; stage: string; deal_id: string | null } | null;
-  if (!company) {
-    await stopEnrollment(admin, enr.id, "stopped", "empresa_borrada");
-    return { sent: false, reason: "empresa_borrada" };
-  }
-  if (supRes.data) {
-    await stopEnrollment(admin, enr.id, "unsubscribed", "en_lista_de_bajas");
-    return { sent: false, reason: "baja" };
-  }
-  if (emailRowRes.data?.verify_status === "invalid") {
-    await stopEnrollment(admin, enr.id, "bounced", "correo_invalido");
-    return { sent: false, reason: "correo_invalido" };
-  }
-  if (["respondio", "reunion", "cliente", "descartado"].includes(company.stage)) {
-    await stopEnrollment(admin, enr.id, "stopped", `etapa_${company.stage}`);
-    return { sent: false, reason: "etapa" };
+  const company = companyRes.data as unknown as CycleCompany | null;
+  const exit = exitReason(company, Boolean(supRes.data), (emailRowRes.data?.verify_status as string | undefined) ?? null);
+  if (exit || !company) {
+    if (exit) await stopEnrollment(admin, enr.id, exit.status, exit.reason);
+    return { sent: false, reason: exit?.outcome ?? "empresa_borrada" };
   }
   if (!seqRes.data?.active) {
     // Secuencia pausada: se reintenta mañana, sin perder el paso.
     await release({ next_send_at: addDays(now, 1).toISOString() });
     return { sent: false, reason: "secuencia_pausada" };
   }
-  const steps = (stepsRes.data ?? []) as { position: number; wait_days: number; subject: string; body: string }[];
+  const steps = (stepsRes.data ?? []) as unknown as SequenceStep[];
   const step = steps.find((s) => s.position === enr.next_step);
   if (!step) {
     await stopEnrollment(admin, enr.id, "finished", "sin_mas_pasos");
     return { sent: false, reason: "terminada" };
+  }
+  if (step.kind !== "email" || !step.subject || !step.body) {
+    await release();
+    return { sent: false, reason: "paso_sin_correo" };
+  }
+  if (!stepConditionMet(step.condition, company)) {
+    await advanceEnrollment(admin, enr.id, steps, step, now);
+    return { sent: false, reason: "condicion_no_cumplida" };
   }
 
   const token = unsubscribeToken(enr.id, secret);
@@ -216,6 +298,7 @@ export async function runSendCycle(admin: SupabaseClient, cfg: OutreachConfig, n
     vars: { empresa: company.name, rubro: company.category, ciudad: company.city, asesor: cfg.fromName },
     unsubscribeUrl: unsubPage,
     testOriginalTo: cfg.testMode ? email : null,
+    style,
   });
   const prev = (prevRes.data ?? []) as { message_id: string }[];
   const messageId = newMessageId(cfg.address, randomUUID());
@@ -227,6 +310,7 @@ export async function runSendCycle(admin: SupabaseClient, cfg: OutreachConfig, n
         to: deliveredTo,
         subject: rendered.subject,
         text: rendered.text,
+        html: rendered.html,
         messageId,
         // Los recordatorios van en el mismo hilo que el primer correo.
         inReplyTo: prev.length ? prev[prev.length - 1].message_id : null,
@@ -273,21 +357,11 @@ export async function runSendCycle(admin: SupabaseClient, cfg: OutreachConfig, n
     delivered_to: deliveredTo,
     test_mode: cfg.testMode,
     subject: rendered.subject,
+    format: rendered.html ? "html" : "text",
     sent_at: now.toISOString(),
   });
   if (msgErr) console.error("[outreach/send] no se pudo registrar el correo enviado:", msgErr.message);
-  const next = steps.find((s) => s.position === step.position + 1);
-  await admin
-    .from("outreach_enrollments")
-    .update({
-      status: next ? "active" : "finished",
-      stop_reason: next ? null : "secuencia_completa",
-      next_step: step.position + 1,
-      next_send_at: next ? addDays(now, next.wait_days).toISOString() : null,
-      last_sent_at: now.toISOString(),
-      updated_at: now.toISOString(),
-    })
-    .eq("id", enr.id);
+  await advanceEnrollment(admin, enr.id, steps, step, now, { last_sent_at: now.toISOString(), emails_sent: enr.emails_sent + 1 });
   if (company.stage === "nuevo") {
     await admin.from("companies").update({ stage: "contactado" }).eq("id", enr.company_id).eq("stage", "nuevo");
   }

@@ -1,8 +1,5 @@
-// Plantilla del primer correo (fase 1: se abre en el programa de correo de
-// la vendedora con mailto:, nada se envía desde la app). Editable y guardada
-// en el navegador.
-
-export const TEMPLATE_STORAGE_KEY = "empresas.emailTemplate.v1";
+// Texto del botón "Correo" de la ficha: abre el programa de correo del asesor
+// con mailto:, nada se envía desde la app. Los automáticos van por secuencias.
 
 export interface EmailTemplate {
   subject: string;
@@ -14,34 +11,15 @@ export const DEFAULT_TEMPLATE: EmailTemplate = {
   body: [
     "Hola, ¿cómo están?",
     "",
-    "Soy {asesor}, de Prevención Salud (Grupo Sancor Seguros). Les escribo porque trabajamos con empresas del rubro {rubro} en {ciudad} armando planes de salud corporativos para sus equipos.",
+    "Soy {asesor}, asesor comercial de Prevención Salud. Les escribo porque trabajamos con empresas del rubro {rubro} en {ciudad} armando planes de salud corporativos para sus equipos.",
     "",
     "¿Les interesaría que les pase una propuesta? Con saber cuántas personas son lo armo en el día.",
     "",
     "Saludos,",
     "{asesor}",
-    "Prevención Salud",
+    "Asesor comercial de Prevención Salud",
   ].join("\n"),
 };
-
-export function loadTemplate(): EmailTemplate {
-  if (typeof window === "undefined") return DEFAULT_TEMPLATE;
-  try {
-    const raw = window.localStorage.getItem(TEMPLATE_STORAGE_KEY);
-    if (!raw) return DEFAULT_TEMPLATE;
-    const t = JSON.parse(raw) as Partial<EmailTemplate>;
-    return {
-      subject: typeof t.subject === "string" ? t.subject : DEFAULT_TEMPLATE.subject,
-      body: typeof t.body === "string" ? t.body : DEFAULT_TEMPLATE.body,
-    };
-  } catch {
-    return DEFAULT_TEMPLATE;
-  }
-}
-
-export function saveTemplate(t: EmailTemplate) {
-  window.localStorage.setItem(TEMPLATE_STORAGE_KEY, JSON.stringify(t));
-}
 
 const FALLBACKS: Record<string, string> = { empresa: "su empresa", rubro: "su rubro", ciudad: "la zona" };
 

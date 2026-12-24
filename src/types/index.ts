@@ -171,7 +171,8 @@ export type NotificationType =
   | "conversation_assigned"
   | "lead_assigned"
   | "lead_reclaimed"
-  | "company_replied";
+  | "company_replied"
+  | "company_task";
 
 export interface Notification {
   id: string;

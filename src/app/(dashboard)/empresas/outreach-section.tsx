@@ -78,7 +78,8 @@ export function OutreachSection({
   const [seqId, setSeqId] = useState(activeSeqs[0]?.id ?? "");
   const [email, setEmail] = useState(usable.find((e) => e.verify_status === "valid")?.email ?? usable[0]?.email ?? "");
   const [busy, setBusy] = useState<string | null>(null);
-  const contactedBefore = data.messages.length > 0;
+  // Los de prueba fueron a la casilla de pruebas: no cuentan como contacto.
+  const contactedBefore = data.messages.some((m) => !m.test_mode);
   const seqName = (id: string) => data.sequences.find((s) => s.id === id)?.name ?? "Secuencia";
 
   async function call(url: string, body: Record<string, unknown>, kind: string) {
@@ -91,7 +92,7 @@ export function OutreachSection({
         return;
       }
       if (kind === "enroll") {
-        if (d.enrolled > 0) toast.success("Inscripta: el primer correo sale en el próximo turno de envío");
+        if (d.enrolled > 0) toast.success("Inscripta: el primer paso sale en el próximo turno");
         else toast.error(`No se inscribió (${Object.keys(d.skipped ?? {}).join(", ").replace(/_/g, " ") || "sin motivo"})`);
       } else toast.success("Secuencia detenida");
       onChanged();
@@ -104,8 +105,8 @@ export function OutreachSection({
     "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50 sm:min-h-9";
 
   return (
-    <section className="flex flex-col gap-2">
-      <h3 className="text-sm font-semibold">Correos automáticos</h3>
+    <section className="flex max-w-xl flex-col gap-3">
+      <h3 className="text-sm font-semibold">Secuencia automática</h3>
 
       {last && (
         <div className="flex flex-col gap-1 rounded-lg border border-border p-2 text-sm">
@@ -114,7 +115,7 @@ export function OutreachSection({
             <span className="text-xs text-muted-foreground">{seqName(last.sequence_id)} · {last.email}</span>
           </div>
           {live?.next_send_at && (
-            <p className="text-xs text-muted-foreground">Próximo correo (n.º {live.next_step}): desde {fmt(live.next_send_at)}, en horario hábil</p>
+            <p className="text-xs text-muted-foreground">Próximo paso (n.º {live.next_step}): desde {fmt(live.next_send_at)}, en horario hábil</p>
           )}
           {last.replied_at && <p className="text-xs text-muted-foreground">Respondió el {fmt(last.replied_at)}</p>}
         </div>

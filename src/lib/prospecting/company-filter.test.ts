@@ -5,6 +5,7 @@ import {
   escapeLike,
   hasActiveCompanyFilters,
   parseCompanyFilter,
+  parseCompanySort,
   scopeCompanyFilterToRole,
 } from "./company-filter";
 
@@ -81,5 +82,14 @@ describe("filtro por secuencia de correos", () => {
     expect(f.outreach).toBeNull();
     expect(f.sequenceId).toBeNull();
     expect(hasActiveCompanyFilters(parseCompanyFilter({ secuencia: "respondio" }))).toBe(true);
+  });
+});
+
+describe("parseCompanySort", () => {
+  it("solo acepta la lista cerrada", () => {
+    expect(parseCompanySort("empleados")).toBe("empleados");
+    expect(parseCompanySort("account_id")).toBe("prioridad");
+    expect(parseCompanySort("constructor")).toBe("prioridad");
+    expect(parseCompanySort(undefined)).toBe("prioridad");
   });
 });

@@ -2,164 +2,160 @@
 
 import { useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { SlidersHorizontal, X } from "lucide-react";
-import { COMPANY_STAGES, STAGE_LABELS } from "@/lib/prospecting/stages";
-import { OUTREACH_FILTERS } from "@/lib/prospecting/company-filter";
+import { Search, SlidersHorizontal, X } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { COMPANY_SORTS, OUTREACH_FILTERS, parseCompanySort, type OutreachFilterKey } from "@/lib/prospecting/company-filter";
+import { COMPANY_STAGES, isCompanyStage, STAGE_LABELS } from "@/lib/prospecting/stages";
+import { cn } from "@/lib/utils";
+import { btnCls, fieldCls, labelCls, primaryCls } from "./ui";
 
-// Filtros de /empresas en la URL (mismo patrón que la bandeja de leads):
-// la página los aplica server-side y el export CSV usa los mismos.
-// En el celular van detrás de un botón con contador.
+// Filtros de /empresas en la URL (mismo patrón que la bandeja de leads): la
+// página los aplica en el servidor y el export CSV usa los mismos. La
+// búsqueda por nombre y el orden quedan a la vista; el resto, detrás de
+// "Filtros" (panel en escritorio, hoja desde abajo en el celular).
 
 interface Option {
   id: string;
   name: string;
 }
-
-const KEYS = ["etapa", "q", "rubro", "ciudad", "emp", "correo", "wa", "asesor", "seguir", "secuencia", "seq"] as const;
+const KEYS = ["etapa", "rubro", "ciudad", "emp", "correo", "wa", "asesor", "seguir", "secuencia", "seq"] as const;
 type Key = (typeof KEYS)[number];
 
 export function CompanyFilters({ asesores = [], sequences = [] }: { asesores?: Option[]; sequences?: Option[] }) {
   const router = useRouter();
   const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const [open, setOpen] = useState(false);
-  const get = (k: Key) => searchParams.get(k) ?? "";
-  const [text, setText] = useState({ q: get("q"), rubro: get("rubro"), ciudad: get("ciudad") });
+  const params = useSearchParams();
+  const [panel, setPanel] = useState<"popover" | "sheet" | null>(null);
+  const get = (k: string) => params.get(k) ?? "";
 
-  const activeCount = KEYS.filter((k) => get(k)).length;
-
-  function push(mutate: (p: URLSearchParams) => void) {
-    const params = new URLSearchParams(searchParams.toString());
-    mutate(params);
-    params.delete("pagina");
-    const qs = params.toString();
+  function push(changes: Record<string, string>) {
+    const p = new URLSearchParams(params.toString());
+    for (const [k, v] of Object.entries(changes)) if (v) p.set(k, v); else p.delete(k);
+    p.delete("pagina");
+    const qs = p.toString();
     router.push(qs ? `${pathname}?${qs}` : pathname);
   }
-  function apply(key: Key, value: string) {
-    push((p) => (value ? p.set(key, value) : p.delete(key)));
-  }
-  function applyText(e: React.FormEvent) {
+
+  const chipLabel = (k: Key, v: string): string => {
+    switch (k) {
+      case "etapa": return isCompanyStage(v) ? STAGE_LABELS[v] : v;
+      case "rubro": return `Rubro: ${v}`;
+      case "ciudad": return `Ciudad: ${v}`;
+      case "emp": return `${v}+ empleados`;
+      case "correo": return "Con correo verificado";
+      case "wa": return "WhatsApp público";
+      case "asesor": return v === "none" ? "Sin asignar" : (asesores.find((a) => a.id === v)?.name ?? "Asesor");
+      case "seguir": return "Para seguir hoy";
+      case "secuencia": return OUTREACH_FILTERS[v as OutreachFilterKey]?.label ?? v;
+      case "seq": return sequences.find((s) => s.id === v)?.name ?? "Secuencia";
+    }
+  };
+  const active = KEYS.filter((k) => get(k));
+
+  function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    push((p) => {
-      for (const k of ["q", "rubro", "ciudad"] as const) {
-        const v = text[k].trim();
-        if (v) p.set(k, v);
-        else p.delete(k);
-      }
-    });
-    setOpen(false);
+    const f = new FormData(e.currentTarget);
+    push(Object.fromEntries(KEYS.map((k) => [k, String(f.get(k) ?? "").trim()])));
+    setPanel(null);
   }
-  function clearAll() {
-    setText({ q: "", rubro: "", ciudad: "" });
-    push((p) => KEYS.forEach((k) => p.delete(k)));
-    setOpen(false);
-  }
+  const clearAll = () => {
+    push(Object.fromEntries(KEYS.map((k) => [k, ""])));
+    setPanel(null);
+  };
 
-  const field =
-    "min-h-11 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground sm:min-h-0 sm:w-auto sm:py-2";
+  const select = (name: Key, label: string, any: string, options: [string, string][]) => (
+    <label className={labelCls}>
+      {label}
+      <select name={name} defaultValue={get(name)} className={fieldCls}>
+        <option value="">{any}</option>
+        {options.map(([v, l]) => (
+          <option key={v} value={v}>{l}</option>
+        ))}
+      </select>
+    </label>
+  );
+  const check = (name: Key, label: string) => (
+    <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-8">
+      <input type="checkbox" name={name} value="1" defaultChecked={get(name) === "1"} className="size-4" /> {label}
+    </label>
+  );
 
-  const controls = (
+  // Se vuelve a montar al cambiar la URL para tomar los valores vigentes.
+  const form = (
+    <form key={params.toString()} onSubmit={submit} className="flex flex-col gap-3">
+      <div className="grid gap-3 sm:grid-cols-2">
+        {select("etapa", "Etapa", "Todas", COMPANY_STAGES.map((s) => [s, STAGE_LABELS[s]]))}
+        {select("seguir", "Seguimiento", "Cualquiera", [["hoy", "Vencido o para hoy"]])}
+        <label className={labelCls}>Rubro<input name="rubro" defaultValue={get("rubro")} maxLength={80} className={fieldCls} /></label>
+        <label className={labelCls}>Ciudad<input name="ciudad" defaultValue={get("ciudad")} maxLength={80} className={fieldCls} /></label>
+        {select("emp", "Tamaño", "Cualquiera", [["10", "10 o más empleados"], ["50", "50 o más empleados"]])}
+        {select("secuencia", "Estado de la secuencia", "Cualquiera", Object.entries(OUTREACH_FILTERS).map(([k, v]) => [k, v.label]))}
+        {sequences.length > 0 && select("seq", "Secuencia", "Todas", sequences.map((s) => [s.id, s.name]))}
+        {asesores.length > 0 && select("asesor", "Asesor", "Todos", [["none", "Sin asignar"], ...asesores.map((a): [string, string] => [a.id, a.name])])}
+      </div>
+      <div className="flex flex-col sm:flex-row sm:gap-4">
+        {check("correo", "Con correo verificado")}
+        {check("wa", "WhatsApp público")}
+      </div>
+      <div className="flex gap-2">
+        <button type="submit" className={cn(primaryCls, "flex-1")}>Aplicar</button>
+        {active.length > 0 && <button type="button" onClick={clearAll} className={btnCls}>Limpiar</button>}
+      </div>
+    </form>
+  );
+  const label = (
     <>
-      <form onSubmit={applyText} className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-        <input aria-label="Buscar por nombre" placeholder="Nombre" value={text.q} onChange={(e) => setText({ ...text, q: e.target.value })} className={field} />
-        <input aria-label="Rubro" placeholder="Rubro" value={text.rubro} onChange={(e) => setText({ ...text, rubro: e.target.value })} className={field} />
-        <input aria-label="Ciudad" placeholder="Ciudad" value={text.ciudad} onChange={(e) => setText({ ...text, ciudad: e.target.value })} className={field} />
-        <button type="submit" className="min-h-11 rounded-lg border border-border bg-card px-3 text-sm font-medium hover:bg-muted sm:min-h-0 sm:py-2">
-          Aplicar
-        </button>
-      </form>
-      <select aria-label="Etapa" value={get("etapa")} onChange={(e) => apply("etapa", e.target.value)} className={field}>
-        <option value="">Todas las etapas</option>
-        {COMPANY_STAGES.map((s) => (
-          <option key={s} value={s}>{STAGE_LABELS[s]}</option>
-        ))}
-      </select>
-      <select aria-label="Empleados" value={get("emp")} onChange={(e) => apply("emp", e.target.value)} className={field}>
-        <option value="">Cualquier tamaño</option>
-        <option value="10">10+ empleados</option>
-        <option value="50">50+ empleados</option>
-      </select>
-      <select aria-label="Estado de la secuencia" value={get("secuencia")} onChange={(e) => apply("secuencia", e.target.value)} className={field}>
-        <option value="">Cualquier secuencia</option>
-        {Object.entries(OUTREACH_FILTERS).map(([k, v]) => (
-          <option key={k} value={k}>{v.label}</option>
-        ))}
-      </select>
-      {sequences.length > 1 && (
-        <select aria-label="Secuencia" value={get("seq")} onChange={(e) => apply("seq", e.target.value)} className={field}>
-          <option value="">Todas las secuencias</option>
-          {sequences.map((s) => (
-            <option key={s.id} value={s.id}>{s.name}</option>
-          ))}
-        </select>
+      <SlidersHorizontal className="size-4" /> Filtros
+      {active.length > 0 && (
+        <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground tabular-nums">{active.length}</span>
       )}
-      <select aria-label="Seguimiento" value={get("seguir")} onChange={(e) => apply("seguir", e.target.value)} className={field}>
-        <option value="">Cualquier seguimiento</option>
-        <option value="hoy">Para seguir hoy</option>
-      </select>
-      {asesores.length > 0 && (
-        <select aria-label="Asesor" value={get("asesor")} onChange={(e) => apply("asesor", e.target.value)} className={field}>
-          <option value="">Todos los asesores</option>
-          <option value="none">Sin asignar</option>
-          {asesores.map((a) => (
-            <option key={a.id} value={a.id}>{a.name}</option>
-          ))}
-        </select>
-      )}
-      <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0">
-        <input type="checkbox" checked={get("correo") === "1"} onChange={(e) => apply("correo", e.target.checked ? "1" : "")} className="size-4" />
-        Con correo verificado
-      </label>
-      <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0">
-        <input type="checkbox" checked={get("wa") === "1"} onChange={(e) => apply("wa", e.target.checked ? "1" : "")} className="size-4" />
-        WhatsApp público
-      </label>
     </>
   );
 
   return (
-    <>
-      <div className="flex items-center gap-2 sm:hidden">
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-medium text-foreground"
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <form
+          role="search"
+          key={get("q")}
+          onSubmit={(e) => {
+            e.preventDefault();
+            push({ q: String(new FormData(e.currentTarget).get("q") ?? "").trim() });
+          }}
+          className="relative w-full sm:max-w-xs"
         >
-          <SlidersHorizontal className="size-4" />
-          Filtros
-          {activeCount > 0 && (
-            <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary text-xs font-semibold tabular-nums text-primary-foreground">
-              {activeCount}
-            </span>
-          )}
-        </button>
-        {activeCount > 0 && (
-          <button type="button" onClick={clearAll} className="min-h-11 px-2 text-sm text-muted-foreground underline">
-            Limpiar
-          </button>
-        )}
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+          <input name="q" type="search" enterKeyHint="search" defaultValue={get("q")} placeholder="Buscar por nombre" aria-label="Buscar por nombre" maxLength={80} className={cn(fieldCls, "pl-9")} />
+        </form>
+        <Popover open={panel === "popover"} onOpenChange={(v) => setPanel(v ? "popover" : null)}>
+          <PopoverTrigger className={cn(btnCls, "hidden sm:inline-flex")}>{label}</PopoverTrigger>
+          <PopoverContent align="start" className="w-[30rem] p-4">{form}</PopoverContent>
+        </Popover>
+        <button type="button" onClick={() => setPanel("sheet")} className={cn(btnCls, "sm:hidden")}>{label}</button>
+        <select aria-label="Ordenar" value={parseCompanySort(get("orden"))} onChange={(e) => push({ orden: e.target.value === "prioridad" ? "" : e.target.value })} className={cn(fieldCls, "min-w-0 flex-1 sm:ml-auto sm:w-auto sm:flex-none")}>
+          {Object.entries(COMPANY_SORTS).map(([k, v]) => (
+            <option key={k} value={k}>{v.label}</option>
+          ))}
+        </select>
       </div>
 
-      {open && (
-        <div className="fixed inset-0 z-50 flex flex-col bg-background p-4 sm:hidden">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-base font-semibold">Filtros</h2>
-            <button type="button" aria-label="Cerrar" onClick={() => setOpen(false)} className="inline-flex size-11 items-center justify-center">
-              <X className="size-5" />
+      {(active.length > 0 || get("q")) && (
+        <div className="flex flex-wrap gap-1.5">
+          {[...(get("q") ? [["q", `Nombre: ${get("q")}`]] : []), ...active.map((k) => [k, chipLabel(k, get(k))])].map(([k, l]) => (
+            <button key={k} type="button" onClick={() => push({ [k]: "" })} aria-label={`Quitar filtro ${l}`} className="inline-flex min-h-9 items-center gap-1 rounded-full bg-primary/10 px-3 text-xs font-medium text-foreground hover:bg-primary/20 sm:min-h-7">
+              {l} <X className="size-3.5" />
             </button>
-          </div>
-          <div className="flex flex-col gap-3 overflow-y-auto">{controls}</div>
+          ))}
         </div>
       )}
 
-      <div className="hidden flex-wrap items-center gap-2 sm:flex">
-        {controls}
-        {activeCount > 0 && (
-          <button type="button" onClick={clearAll} className="px-2 text-sm text-muted-foreground underline">
-            Limpiar
-          </button>
-        )}
-      </div>
-    </>
+      <Sheet open={panel === "sheet"} onOpenChange={(v) => setPanel(v ? "sheet" : null)}>
+        <SheetContent side="bottom" className="max-h-[88dvh] overflow-y-auto rounded-t-2xl">
+          <SheetHeader><SheetTitle>Filtros</SheetTitle></SheetHeader>
+          <div className="px-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">{form}</div>
+        </SheetContent>
+      </Sheet>
+    </div>
   );
 }
