@@ -34,7 +34,7 @@ export async function OutreachStatus({ accountId }: { accountId: string }) {
       admin
         .from("outreach_mailbox_state")
         .select("paused_reason, last_inbox_run_at, last_inbox_error, last_send_error")
-        .eq("address", cfg.address)
+        .eq("address", cfg.login)
         .maybeSingle(),
     ]);
     data = { sent, limit, live: live.count ?? 0, replied: replied.count ?? 0, state: st.data };

@@ -164,11 +164,11 @@ export async function applyInbound(
 
 export async function runInboxCycle(admin: SupabaseClient, cfg: OutreachConfig, now = new Date()): Promise<InboxSummary> {
   const summary: InboxSummary = { read: 0, replies: 0, unsubscribes: 0, bounces: 0, autoReplies: 0, unmatched: 0 };
-  await loadMailboxState(admin, cfg.address);
+  await loadMailboxState(admin, cfg.login);
   const { data: st } = await admin
     .from("outreach_mailbox_state")
     .select("imap_uidvalidity, imap_last_uid")
-    .eq("address", cfg.address)
+    .eq("address", cfg.login)
     .maybeSingle();
   try {
     const res = await fetchNewMail(cfg, Number(st?.imap_last_uid ?? 0), st?.imap_uidvalidity != null ? Number(st.imap_uidvalidity) : null);
@@ -180,7 +180,7 @@ export async function runInboxCycle(admin: SupabaseClient, cfg: OutreachConfig, 
         console.error(`[outreach/inbox] uid ${f.uid}:`, err);
       }
     }
-    await patchMailboxState(admin, cfg.address, {
+    await patchMailboxState(admin, cfg.login, {
       imap_uidvalidity: res.uidValidity,
       imap_last_uid: res.lastUid,
       last_inbox_run_at: now.toISOString(),
@@ -188,7 +188,7 @@ export async function runInboxCycle(admin: SupabaseClient, cfg: OutreachConfig, 
     });
   } catch (err) {
     const msg = String((err as { responseText?: string; message?: string })?.responseText ?? (err as Error)?.message ?? err).slice(0, 300);
-    await patchMailboxState(admin, cfg.address, { last_inbox_run_at: now.toISOString(), last_inbox_error: msg });
+    await patchMailboxState(admin, cfg.login, { last_inbox_run_at: now.toISOString(), last_inbox_error: msg });
     throw err;
   }
   return summary;

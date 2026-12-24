@@ -2,6 +2,9 @@
 // entorno. La contraseña de aplicación de Google NUNCA va a la base.
 
 export interface OutreachConfig {
+  /** Cuenta de Gmail con la que se inicia sesión (SMTP/IMAP). */
+  login: string;
+  /** Remitente visible. Igual a `login` salvo que se envíe desde un alias. */
   address: string;
   appPassword: string;
   fromName: string;
@@ -25,14 +28,19 @@ function bool(v: string | undefined, dflt: boolean): boolean {
  * solo se manda a empresas reales con OUTREACH_TEST_MODE=false explícito.
  */
 export function outreachConfig(env: NodeJS.ProcessEnv = process.env): OutreachConfig | null {
-  const address = env.OUTREACH_SMTP_USER?.trim().toLowerCase();
+  const login = env.OUTREACH_SMTP_USER?.trim().toLowerCase();
   const appPassword = (env.OUTREACH_SMTP_APP_PASSWORD ?? "").replace(/\s+/g, "");
-  if (!address || !appPassword) return null;
+  if (!login || !appPassword) return null;
+  // Alias de la misma cuenta (tiene que estar en "Enviar como" de Gmail; si
+  // no, Gmail reescribe el remitente con la dirección de la cuenta).
+  const from = env.OUTREACH_FROM_ADDRESS?.trim().toLowerCase();
+  const address = from && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(from) ? from : login;
   const limit = Number.parseInt(env.OUTREACH_DAILY_LIMIT ?? "", 10);
-  const base = (env.OUTREACH_PUBLIC_URL || env.NEXT_PUBLIC_SITE_URL || "https://appcrm.prevencion-salud.com")
+  const base = (env.OUTREACH_PUBLIC_URL || env.NEXT_PUBLIC_SITE_URL || "https://crm.asesoresprevencion.com.ar")
     .trim()
     .replace(/\/+$/, "");
   return {
+    login,
     address,
     appPassword,
     fromName: env.OUTREACH_FROM_NAME?.trim() || DEFAULT_FROM_NAME,

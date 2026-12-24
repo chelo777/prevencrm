@@ -30,7 +30,7 @@ export function smtpTransport(cfg: OutreachConfig): Transporter {
     host: "smtp.gmail.com",
     port: 465,
     secure: true,
-    auth: { user: cfg.address, pass: cfg.appPassword },
+    auth: { user: cfg.login, pass: cfg.appPassword },
     connectionTimeout: 15_000,
     greetingTimeout: 15_000,
     socketTimeout: 30_000,
@@ -90,7 +90,7 @@ export async function fetchNewMail(
     host: "imap.gmail.com",
     port: 993,
     secure: true,
-    auth: { user: cfg.address, pass: cfg.appPassword },
+    auth: { user: cfg.login, pass: cfg.appPassword },
     logger: false,
   });
   await client.connect();

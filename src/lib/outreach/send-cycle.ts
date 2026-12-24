@@ -110,8 +110,8 @@ export async function runSendCycle(admin: SupabaseClient, cfg: OutreachConfig, n
   const secret = unsubscribeSecret();
   if (!secret) return { sent: false, reason: "sin_encryption_key" };
 
-  const state = await loadMailboxState(admin, cfg.address);
-  await patchMailboxState(admin, cfg.address, { last_send_run_at: now.toISOString() });
+  const state = await loadMailboxState(admin, cfg.login);
+  await patchMailboxState(admin, cfg.login, { last_send_run_at: now.toISOString() });
   if (state.paused_reason) return { sent: false, reason: "casilla_pausada" };
   // En modo prueba no se espera la ventana: así se puede probar a cualquier hora.
   if (!cfg.testMode && !inSendWindow(now)) return { sent: false, reason: "fuera_de_horario" };
@@ -240,7 +240,7 @@ export async function runSendCycle(admin: SupabaseClient, cfg: OutreachConfig, n
     const e = err instanceof SendError ? err : new SendError("temporary", String(err));
     if (e.kind === "auth") {
       await release();
-      await patchMailboxState(admin, cfg.address, {
+      await patchMailboxState(admin, cfg.login, {
         paused_reason: `Gmail rechazó el acceso: ${e.message}`,
         paused_at: now.toISOString(),
         last_send_error: e.message,
@@ -257,7 +257,7 @@ export async function runSendCycle(admin: SupabaseClient, cfg: OutreachConfig, n
       return { sent: false, reason: "rechazado" };
     }
     await release({ next_send_at: new Date(now.getTime() + 30 * 60_000).toISOString() });
-    await patchMailboxState(admin, cfg.address, { last_send_error: e.message });
+    await patchMailboxState(admin, cfg.login, { last_send_error: e.message });
     return { sent: false, reason: "error_temporal" };
   }
 
@@ -291,7 +291,7 @@ export async function runSendCycle(admin: SupabaseClient, cfg: OutreachConfig, n
   if (company.stage === "nuevo") {
     await admin.from("companies").update({ stage: "contactado" }).eq("id", enr.company_id).eq("stage", "nuevo");
   }
-  await patchMailboxState(admin, cfg.address, {
+  await patchMailboxState(admin, cfg.login, {
     next_send_after: (cfg.testMode ? new Date(now.getTime() + 60_000) : nextGap(now)).toISOString(),
     last_send_error: null,
   });

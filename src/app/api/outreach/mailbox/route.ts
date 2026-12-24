@@ -17,7 +17,7 @@ export async function POST() {
     const { error } = await supabaseAdmin()
       .from("outreach_mailbox_state")
       .update({ paused_reason: null, paused_at: null, last_send_error: null, updated_at: new Date().toISOString() })
-      .eq("address", cfg.address);
+      .eq("address", cfg.login);
     if (error) throw error;
     return NextResponse.json({ ok: true });
   } catch (err) {

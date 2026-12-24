@@ -29,7 +29,7 @@ function ensureConfigured(): boolean {
   if (!isPushConfigured()) return false;
   if (!vapidReady) {
     webpush.setVapidDetails(
-      process.env.VAPID_SUBJECT ?? "mailto:admin@prevencion-salud.com",
+      process.env.VAPID_SUBJECT ?? "mailto:empresas@asesoresprevencion.com.ar",
       process.env.VAPID_PUBLIC_KEY as string,
       process.env.VAPID_PRIVATE_KEY as string,
     );

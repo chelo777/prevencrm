@@ -67,6 +67,7 @@ npm run dev                         # http://localhost:3000
 - `PROSPECTING_DAILY_CAP_USD` — tope de gasto diario en treg por cuenta (default 2)
 - `PROSPECTING_CRON_SECRET` — cron de enriquecimiento de empresas. Propio y obligatorio: NO cae a otros secretos (el cron gasta plata en treg)
 - `OUTREACH_SMTP_USER` / `OUTREACH_SMTP_APP_PASSWORD` — casilla de envío de prospección (Google Workspace) y su contraseña de aplicación (¡NUNCA en DB!)
+- `OUTREACH_FROM_ADDRESS` — remitente visible si se envía desde un alias de la casilla (p. ej. el dominio nuevo); el inicio de sesión sigue siendo `OUTREACH_SMTP_USER`. El alias tiene que estar en "Enviar como" de Gmail
 - `OUTREACH_REPLY_TO` — casilla oficial de la asesora; va en Reply-To junto con la de envío
 - `OUTREACH_TEST_MODE` (default **true**) / `OUTREACH_TEST_RECIPIENT` — en modo prueba todo sale a la casilla de pruebas; para envío real hay que poner `false` a mano
 - `OUTREACH_FROM_NAME` (default "Alexis Moyano"), `OUTREACH_DAILY_LIMIT` (default 40, tope de la rampa), `OUTREACH_PUBLIC_URL` (base de los enlaces de baja)
