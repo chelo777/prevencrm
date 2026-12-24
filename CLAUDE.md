@@ -512,6 +512,7 @@ control que se toque con el pulgar.
 059 — Estado de secuencia en companies (outreach_status/sequence_id/sent/next_at, mantenido por trigger sobre outreach_enrollments)
 060 — Medición de la landing (landing_config: IDs de píxel/Analytics/Ads/GTM + última prueba en vivo)
 061 — Señales de la visita de leads web (lead_web_signals: _fbp/_fbc, IP, navegador, página) para Conversions API
+062 — Guardia de privilegios: el navegador no cambia rol/cuenta/permisos en profiles ni el dueño en accounts (triggers); funciones internas DEFINER sin acceso anon
 ```
 
 ---
@@ -574,6 +575,7 @@ El secret cae a `AUTOMATION_CRON_SECRET` si no hay uno específico.
 ## Seguridad
 
 - RLS en todas las tablas — siempre verificar que nuevas tablas tengan políticas
+- `profiles`: la RLS deja a cada uno editar su fila, pero el trigger `enforce_profile_privilege_columns` (062) rechaza desde el navegador cualquier cambio de rol, cuenta, módulos, bloqueo, tope o recepción de leads. **Una columna de control nueva en `profiles` hay que sumarla a ese trigger**; esos datos se cambian solo por RPC `SECURITY DEFINER` o service role
 - `SUPABASE_SERVICE_ROLE_KEY` — solo en server, nunca en cliente
 - `META_CAPI_ACCESS_TOKEN` — solo en env, nunca en DB
 - `raw_payload` de leads — RLS restringido a owner/admin
