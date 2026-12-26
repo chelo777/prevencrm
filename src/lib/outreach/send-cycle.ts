@@ -27,6 +27,25 @@ interface MailboxState {
   paused_reason: string | null;
 }
 
+/**
+ * ¿Hay alguna inscripción vencida (o colgada en 'sending')? Una consulta que
+ * evita las ~8 de los ciclos de tareas y envío cuando no hay nada para hacer,
+ * que es casi siempre: cada request cuenta para la cuota de registros de
+ * Supabase. Si la consulta falla devuelve true: mejor correr de más.
+ */
+export async function hasDueWork(admin: SupabaseClient, now = new Date()): Promise<boolean> {
+  const { data, error } = await admin
+    .from("outreach_enrollments")
+    .select("id")
+    .or(`and(status.eq.active,next_send_at.lte.${now.toISOString()}),status.eq.sending`)
+    .limit(1);
+  if (error) {
+    console.error("[outreach] no se pudo consultar el trabajo pendiente:", error.message);
+    return true;
+  }
+  return (data ?? []).length > 0;
+}
+
 export async function loadMailboxState(admin: SupabaseClient, address: string): Promise<MailboxState> {
   const { data, error } = await admin
     .from("outreach_mailbox_state")

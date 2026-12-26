@@ -164,12 +164,14 @@ export async function applyInbound(
 
 export async function runInboxCycle(admin: SupabaseClient, cfg: OutreachConfig, now = new Date()): Promise<InboxSummary> {
   const summary: InboxSummary = { read: 0, replies: 0, unsubscribes: 0, bounces: 0, autoReplies: 0, unmatched: 0 };
-  await loadMailboxState(admin, cfg.login);
-  const { data: st } = await admin
+  const { data: st, error: stErr } = await admin
     .from("outreach_mailbox_state")
     .select("imap_uidvalidity, imap_last_uid")
     .eq("address", cfg.login)
     .maybeSingle();
+  // Sin saber por dónde iba no se lee: se repetirían o saltearían correos.
+  if (stErr) throw stErr;
+  if (!st) await loadMailboxState(admin, cfg.login); // crea la fila la primera vez
   try {
     const res = await fetchNewMail(cfg, Number(st?.imap_last_uid ?? 0), st?.imap_uidvalidity != null ? Number(st.imap_uidvalidity) : null);
     for (const f of res.mails) {

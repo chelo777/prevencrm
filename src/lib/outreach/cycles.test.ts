@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { runActionSteps } from "./action-cycle";
 import { runAutoEnroll } from "./auto-enroll";
-import { exitReason } from "./send-cycle";
+import { exitReason, hasDueWork } from "./send-cycle";
 import { validateSequence } from "./sequence-model";
 import { SEQUENCE_TEMPLATES } from "./templates";
 
@@ -35,6 +35,19 @@ describe("cuándo no corre", () => {
     expect((await runAutoEnroll(admin, { testMode: false }, SUNDAY)).reason).toBe("fuera_de_horario");
     expect(await runActionSteps(admin, { testMode: false }, SUNDAY)).toEqual({ tasks: 0, stages: 0, skipped: 0, stopped: 0 });
     expect(from).not.toHaveBeenCalled();
+  });
+});
+
+describe("hasDueWork", () => {
+  const fake = (res: unknown) => {
+    const q = { select: () => q, or: () => q, limit: () => Promise.resolve(res) };
+    return { from: () => q } as unknown as SupabaseClient;
+  };
+  it("frena solo si no hay nada vencido; ante un error corre igual", async () => {
+    expect(await hasDueWork(fake({ data: [], error: null }))).toBe(false);
+    expect(await hasDueWork(fake({ data: [{ id: "1" }], error: null }))).toBe(true);
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    expect(await hasDueWork(fake({ data: null, error: { message: "x" } }))).toBe(true);
   });
 });
 

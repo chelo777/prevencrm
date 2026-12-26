@@ -5,7 +5,7 @@ import { secretMatches } from "@/lib/outreach/cron-secret";
 import { runActionSteps } from "@/lib/outreach/action-cycle";
 import { runAutoEnroll } from "@/lib/outreach/auto-enroll";
 import { runInboxCycle } from "@/lib/outreach/inbox-cycle";
-import { runSendCycle } from "@/lib/outreach/send-cycle";
+import { hasDueWork, runSendCycle } from "@/lib/outreach/send-cycle";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -39,6 +39,9 @@ export async function GET(request: Request) {
   } catch (err) {
     console.error("[outreach/cron] inscripción automática:", err);
     enroll = { error: "falló la inscripción automática" };
+  }
+  if (!(await hasDueWork(admin))) {
+    return NextResponse.json({ testMode: cfg.testMode, inbox, enroll, actions: null, send: { sent: false, reason: "nada_para_enviar" } });
   }
   let actions: unknown = null;
   try {
