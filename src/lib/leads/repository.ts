@@ -427,16 +427,36 @@ export function createLeadRepository(
       const initialStageId = initial?.id as string | undefined;
       if (!initialStageId) return [];
       const cutoffIso = new Date(Date.now() - STALE_DAYS * 86400_000).toISOString();
+      // Todo en UN request: de cada deal, la última nota y la última etiqueta
+      // del contacto. De a uno eran 100 requests por corrida (el 58 % de los
+      // registros que agotaron la cuota de Supabase en diciembre de 2026).
       const { data: deals, error: dealsError } = await admin.from("deals")
-        .select("id, assigned_agent_id, created_at, assigned_at, contact_id")
+        .select(
+          "id, assigned_agent_id, created_at, assigned_at, contact_id, leads(id), contact:contacts(name, contact_notes(created_at), contact_tags(created_at))",
+        )
         .eq("account_id", accountId).eq("pipeline_id", pipelineId).eq("stage_id", initialStageId)
         .not("assigned_agent_id", "is", null)
         .gt("created_at", reclaimAfterIso)   // gate: excluye backlog histórico
         .lt("assigned_at", cutoffIso)         // más viejo que el umbral de reclamo (por asignación, no creación)
+        .order("created_at", { referencedTable: "contact.contact_notes", ascending: false })
+        .limit(1, { referencedTable: "contact.contact_notes" })
+        .order("created_at", { referencedTable: "contact.contact_tags", ascending: false })
+        .limit(1, { referencedTable: "contact.contact_tags" })
         .limit(RECLAIM_BATCH);                // batch limit
       if (dealsError) throw dealsError;
+
+      type Stamp = { created_at: string };
+      type Row = {
+        id: string;
+        assigned_agent_id: string;
+        created_at: string;
+        assigned_at: string | null;
+        contact_id: string | null;
+        leads: { id: string }[] | { id: string } | null;
+        contact: { name: string | null; contact_notes: Stamp[]; contact_tags: Stamp[] } | null;
+      };
       const out: StaleLead[] = [];
-      for (const d of deals ?? []) {
+      for (const d of (deals ?? []) as unknown as Row[]) {
         // "Trabajado" = nota manual, click-to-chat (contact_notes) o una
         // ETIQUETA puesta DESPUÉS de la asignación actual. Etiquetar es señal
         // suficiente de que el asesor lo miró: no hace falta que además le
@@ -449,42 +469,20 @@ export function createLeadRepository(
         // (activity_log no sirve como señal: la auto-asignación del router
         // también registra "lead_assigned" ahí, lo que marcaría todo lead
         // recién asignado como "trabajado" al instante.)
-        const contactId = d.contact_id as string | null;
-        const since = (d.assigned_at as string) ?? (d.created_at as string);
-        if (contactId) {
-          const [notes, tags] = await Promise.all([
-            admin
-              .from("contact_notes")
-              .select("id", { count: "exact", head: true })
-              .eq("contact_id", contactId)
-              .gt("created_at", since),
-            admin
-              .from("contact_tags")
-              .select("tag_id", { count: "exact", head: true })
-              .eq("contact_id", contactId)
-              .gt("created_at", since),
-          ]);
-          if (notes.error) throw notes.error;
-          if (tags.error) throw tags.error;
-          if ((notes.count ?? 0) > 0 || (tags.count ?? 0) > 0) continue;
-        }
-
-        const { data: lead, error: leadError } = await admin
-          .from("leads")
-          .select("id, contact:contacts(name)")
-          .eq("deal_id", d.id as string)
-          .maybeSingle();
-        if (leadError) throw leadError;
-        if (lead) {
-          out.push({
-            leadId: lead.id as string,
-            dealId: d.id as string,
-            contactId,
-            contactName:
-              ((lead as { contact?: { name?: string | null } | null }).contact?.name) ?? null,
-            assignedAgentId: d.assigned_agent_id as string,
-          });
-        }
+        const since = Date.parse(d.assigned_at ?? d.created_at);
+        const worked = [...(d.contact?.contact_notes ?? []), ...(d.contact?.contact_tags ?? [])].some(
+          (x) => Date.parse(x.created_at) > since,
+        );
+        if (worked) continue;
+        const lead = Array.isArray(d.leads) ? d.leads[0] : d.leads;
+        if (!lead) continue;
+        out.push({
+          leadId: lead.id,
+          dealId: d.id,
+          contactId: d.contact_id,
+          contactName: d.contact?.name ?? null,
+          assignedAgentId: d.assigned_agent_id,
+        });
       }
       return out;
     },

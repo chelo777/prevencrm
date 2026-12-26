@@ -21,6 +21,7 @@ import { ingestLead } from "@/lib/leads/ingest";
 import { reconcileAllCapi } from "@/lib/leads/capi";
 import { landingCapiTarget } from "@/lib/leads/web-capi";
 import { reclaimStaleLeads } from "@/lib/leads/reclaim";
+import { createThrottle } from "@/lib/leads/throttle";
 import { syncCampaignInsights } from "@/lib/leads/insights";
 import { notifyNewLeads, notifyReclaimedLeads } from "@/lib/push/lead-alerts";
 
@@ -35,6 +36,11 @@ const RECLAIM_AFTER_ISO = "2026-07-18T00:00:00Z";
 // Activo: el lead sin trabajar queda SIN ASIGNAR y se le avisa al admin. Ya
 // no se reasigna solo a otro asesor.
 const RECLAIM_DRY_RUN = false;
+
+// El reclamo se mide en días y Meta no necesita las conversiones al minuto:
+// correrlos en cada pasada (cada 5 min) agotaba la cuota de registros.
+const reclaimThrottle = createThrottle(60);
+const capiThrottle = createThrottle(30);
 
 /**
  * Cron de ingesta de leads de Meta (Fase 1 = Google Sheets) + feedback
@@ -71,6 +77,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "could not load sources" }, { status: 500 });
   }
 
+  const reclaimDue = reclaimThrottle.due();
+  let reclaimRan = false;
   const perSource: Array<{ source: string } & SyncRunTotals> = [];
 
   for (const source of sources) {
@@ -136,17 +144,20 @@ export async function GET(request: Request) {
         }
       }
 
-      const reclaim = await reclaimStaleLeads(repo, {
-        reclaimAfterIso: RECLAIM_AFTER_ISO,
-        dryRun: RECLAIM_DRY_RUN,
-      });
-      console.log(
-        `[sync] reclaim candidates=${reclaim.candidates} reclaimed=${reclaim.reclaimed} (dryRun=${RECLAIM_DRY_RUN})`,
-      );
-      // Un push por corrida para los admins (la notificación in-app ya la
-      // dejó reclaimStaleLeads, una por lead para poder abrir cada uno).
-      if (reclaim.freed.length > 0) {
-        await notifyReclaimedLeads(admin, await repo.listAccountAdmins(), reclaim.freed);
+      if (reclaimDue) {
+        const reclaim = await reclaimStaleLeads(repo, {
+          reclaimAfterIso: RECLAIM_AFTER_ISO,
+          dryRun: RECLAIM_DRY_RUN,
+        });
+        console.log(
+          `[sync] reclaim candidates=${reclaim.candidates} reclaimed=${reclaim.reclaimed} (dryRun=${RECLAIM_DRY_RUN})`,
+        );
+        // Un push por corrida para los admins (la notificación in-app ya la
+        // dejó reclaimStaleLeads, una por lead para poder abrir cada uno).
+        if (reclaim.freed.length > 0) {
+          await notifyReclaimedLeads(admin, await repo.listAccountAdmins(), reclaim.freed);
+        }
+        reclaimRan = true;
       }
     } catch (srcErr) {
       totals.ok = false;
@@ -242,17 +253,20 @@ export async function GET(request: Request) {
         }
       }
 
-      const reclaim = await reclaimStaleLeads(repo, {
-        reclaimAfterIso: RECLAIM_AFTER_ISO,
-        dryRun: RECLAIM_DRY_RUN,
-      });
-      console.log(
-        `[sync] reclaim candidates=${reclaim.candidates} reclaimed=${reclaim.reclaimed} (dryRun=${RECLAIM_DRY_RUN})`,
-      );
-      // Un push por corrida para los admins (la notificación in-app ya la
-      // dejó reclaimStaleLeads, una por lead para poder abrir cada uno).
-      if (reclaim.freed.length > 0) {
-        await notifyReclaimedLeads(admin, await repo.listAccountAdmins(), reclaim.freed);
+      if (reclaimDue) {
+        const reclaim = await reclaimStaleLeads(repo, {
+          reclaimAfterIso: RECLAIM_AFTER_ISO,
+          dryRun: RECLAIM_DRY_RUN,
+        });
+        console.log(
+          `[sync] reclaim candidates=${reclaim.candidates} reclaimed=${reclaim.reclaimed} (dryRun=${RECLAIM_DRY_RUN})`,
+        );
+        // Un push por corrida para los admins (la notificación in-app ya la
+        // dejó reclaimStaleLeads, una por lead para poder abrir cada uno).
+        if (reclaim.freed.length > 0) {
+          await notifyReclaimedLeads(admin, await repo.listAccountAdmins(), reclaim.freed);
+        }
+        reclaimRan = true;
       }
     } catch (srcErr) {
       totals.ok = false;
@@ -267,8 +281,12 @@ export async function GET(request: Request) {
 
   // Feedback de conversión a Meta (idempotente).
   let capi = { candidates: 0, sent: 0, failed: 0, skipped: 0, errors: 0 };
+  if (reclaimRan) reclaimThrottle.done();
   try {
-    capi = await reconcileAllCapi(admin, (accountId) => landingCapiTarget(admin, accountId));
+    if (capiThrottle.due()) {
+      capi = await reconcileAllCapi(admin, (accountId) => landingCapiTarget(admin, accountId));
+      if (capi.errors === 0) capiThrottle.done();
+    }
   } catch (capiErr) {
     capi.errors = 1;
     console.error("[leads/sync] error en reconciliación CAPI:", capiErr);

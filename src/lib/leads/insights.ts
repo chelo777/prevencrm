@@ -34,7 +34,7 @@ export interface InsightsTotals {
 const RECENT_DAYS = 14;
 const BACKFILL_SINCE = "2026-01-01";
 /** Cada cuánto se refresca el gasto (el cron corre mucho más seguido). */
-const REFRESH_MINUTES = 30;
+const REFRESH_MINUTES = 120;
 
 interface InsightRow {
   campaign_name?: string;
