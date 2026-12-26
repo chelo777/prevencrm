@@ -32,7 +32,10 @@ export const dynamic = "force-dynamic";
 // Reclamo: solo sobre leads creados desde que el feature está vivo (excluye el
 // backlog histórico). La ventana de inactividad en sí son STALE_DAYS días
 // desde la asignación (ver repository.ts) — esto es el corte de arranque.
-const RECLAIM_AFTER_ISO = "2026-07-18T00:00:00Z";
+//
+// Movido al 2026-12-26 a pedido de Marcelo: el control estuvo trabado desde
+// septiembre y, al destrabarlo, los leads viejos sin trabajar NO se liberan.
+const RECLAIM_AFTER_ISO = "2026-12-26T19:27:00Z";
 // Activo: el lead sin trabajar queda SIN ASIGNAR y se le avisa al admin. Ya
 // no se reasigna solo a otro asesor.
 const RECLAIM_DRY_RUN = false;

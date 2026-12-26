@@ -26,8 +26,8 @@ import type {
 const DEAL_CURRENCY = "ARS";
 /** Umbral de "sin trabajar" para el reclamo (días). */
 const STALE_DAYS = 3;
-/** Tope de candidatos procesados por corrida del reclamo (acota el N+1). */
-const RECLAIM_BATCH = 50;
+/** Página de candidatos del reclamo (tope de filas de PostgREST). */
+const RECLAIM_PAGE = 1000;
 /** Ids por request en primeClaims (acota el largo de la URL del `in`). */
 const PRIME_CHUNK = 200;
 
@@ -430,7 +430,11 @@ export function createLeadRepository(
       // Todo en UN request: de cada deal, la última nota y la última etiqueta
       // del contacto. De a uno eran 100 requests por corrida (el 58 % de los
       // registros que agotaron la cuota de Supabase en diciembre de 2026).
-      const { data: deals, error: dealsError } = await admin.from("deals")
+      //
+      // Se leen TODOS los candidatos: con un tope fijo, los ya trabajados que
+      // siguen en la primera etapa lo llenaban y los demás nunca se miraban
+      // (no se liberó ninguno entre septiembre y diciembre de 2026).
+      const page = (from: number) => admin.from("deals")
         .select(
           "id, assigned_agent_id, created_at, assigned_at, contact_id, leads(id), contact:contacts(name, contact_notes(created_at), contact_tags(created_at))",
         )
@@ -442,8 +446,8 @@ export function createLeadRepository(
         .limit(1, { referencedTable: "contact.contact_notes" })
         .order("created_at", { referencedTable: "contact.contact_tags", ascending: false })
         .limit(1, { referencedTable: "contact.contact_tags" })
-        .limit(RECLAIM_BATCH);                // batch limit
-      if (dealsError) throw dealsError;
+        .order("id")
+        .range(from, from + RECLAIM_PAGE - 1);
 
       type Stamp = { created_at: string };
       type Row = {
@@ -455,8 +459,16 @@ export function createLeadRepository(
         leads: { id: string }[] | { id: string } | null;
         contact: { name: string | null; contact_notes: Stamp[]; contact_tags: Stamp[] } | null;
       };
+      const deals: Row[] = [];
+      for (let from = 0; ; from += RECLAIM_PAGE) {
+        const { data, error } = await page(from);
+        if (error) throw error;
+        deals.push(...((data ?? []) as unknown as Row[]));
+        if ((data ?? []).length < RECLAIM_PAGE) break;
+      }
+
       const out: StaleLead[] = [];
-      for (const d of (deals ?? []) as unknown as Row[]) {
+      for (const d of deals) {
         // "Trabajado" = nota manual, click-to-chat (contact_notes) o una
         // ETIQUETA puesta DESPUÉS de la asignación actual. Etiquetar es señal
         // suficiente de que el asesor lo miró: no hace falta que además le
